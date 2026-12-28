@@ -1,0 +1,10 @@
+* text=auto
+*.png binary
+*.ico binary
+
+# Preserve upstream bytes even on checkouts with automatic CRLF conversion.
+references/jeerovan-v1/** -text
+references/localsend/** -text
+
+# A blank context line in a unified diff contains a required space.
+evaluation/*.patch -text whitespace=-blank-at-eol

@@ -1,0 +1,42 @@
+# Local device credentials and Worker development secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+
+# Private keys and signing material
+key.properties
+*.jks
+*.keystore
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+
+# Local tooling and per-user settings
+.codex/
+.serena/
+.agents/
+/global-agents.patch
+.idea/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+*.log
+
+# Build output outside the individual Flutter packages
+/build/
+/coverage/
+/dist/
+*.apk
+*.aab
+*.ipa
+*.msix
+*.dmg
+*.AppImage
+/Universal-File-Transfer-*.zip

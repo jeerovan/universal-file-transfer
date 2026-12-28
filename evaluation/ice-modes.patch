@@ -1,0 +1,14 @@
+--- a/lib/rtc.dart
++++ b/lib/rtc.dart
+@@ -23,7 +23,10 @@
+         if (!line.startsWith('a=candidate:')) return true;
+         final fields = line.split(' ');
++        final allowed = Platform.environment['UFT_TCP_ONLY'] == '1'
++            ? const {'tcp'}
++            : const {'tcp', 'udp'};
+         if (fields.length < 8 ||
+-            fields[2].toLowerCase() != 'udp' ||
++            !allowed.contains(fields[2].toLowerCase()) ||
+             fields[4] != host ||
+             !isLan(host) ||
+             fields[6] != 'typ' ||

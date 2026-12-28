@@ -1,0 +1,58 @@
+# Universal File Transfer · Product requirements
+
+## Outcome
+
+A person can send a file or a set of files to a second device without signing in, searching a list of nearby strangers or uploading to cloud storage. The app chooses the route. The user knows which device will receive the files, which network is in use and whether the transfer completed.
+
+Target Flutter clients on Android, iOS, Windows, macOS and Linux. Start with two desktop instances for repeatable tests and prioritize Android to Windows for the first physical-device check. Both are proposed development choices. No platform is dropped.
+
+## Decisions from the product discussion
+
+- Pair before choosing files. All devices display a QR. Mobile devices scan. Desktops can initiate pairing from a list of nearby app instances. Once paired, either device can send a batch. Use the same file workflow over local HTTPS and direct WebRTC. QR pairing must work without discovery.
+- Prefer authenticated direct HTTPS on an existing LAN, including Ethernet and hotspots. This must work with no internet.
+- Share up to three simultaneous HTTPS downloads across a LAN session. Send each file of at most 50 MB (50,000,000 bytes) whole. Split larger files into three contiguous ranges when both peers support it. Schedule multiple approved files on the same three connections, regardless of their combined size. Retain single-file transfers with older peers.
+- If LAN fails and both devices are online, attempt a direct WebRTC data channel using STUN and the existing Jeerovan signaling infrastructure.
+- **No TURN, file relay or cloud file storage, including as a fallback.** A failed direct connection is a valid result. Do not proxy files through the pairing service.
+- When the devices cannot reach each other, offer retry and explain how to use a hotspot. Do not assume the user has a VPN.
+- Follow LocalSend’s transfer workflow, reusing implementation where appropriate. Compatibility with unmodified LocalSend clients has not been requested or verified.
+- No mandatory account or persistent user directory. Keep transfers local to the two endpoints.
+
+## Main journey
+
+1. **Pair.** Show a QR code at the top only when there is a usable invitation. Allow offline Wi-Fi, a hosted Wi-Fi hotspot and wired desktop LAN. An internet-only device on mobile data or Wi-Fi needs a valid signaling invitation. With neither route available, show **Turn on a Wi-Fi hotspot** in place of the QR. Show the remaining lifetime of the current QR and let users share that exact image with the intended peer. Offer **Scan QR from file** on all platforms, **Scan QR** with the camera on mobile and **Nearby devices** on desktop. Automatically replace unused LAN codes after five minutes or on network changes. Hide the countdown and **Share QR** when there is no usable code. Keep renewal automatic. Show a lock followed by **Encrypted**. Selecting a nearby device shows a matching code on both screens. Require a single **Allow** tap on the other device after comparison. Declining or ignoring a request must leave the recipient available. Authenticate the peer before enabling file selection. Show the same session label on both devices.
+2. **Select and send.** Either device may select one or more files, review names and sizes and press **Send files**. Send only metadata at this step. Permit one outstanding batch at a time.
+3. **Review.** Identify the local sender and receiver for each offer, regardless of which device scanned. The receiver can accept all files, a nonempty subset, or decline. Cancelling preparation, withdrawing an offer, declining or reaching the one-minute approval deadline keeps both devices paired. Only the sender can retry the selection. Every retry requires fresh approval, even if a previous folder chooser is still open.
+4. **Transfer.** Show route, per-file and overall progress, speed and cancellation. Stage files separately. Preserve existing files. Verify size and SHA-256 before finalizing each file and confirm the save to the sender. Let the recipient tap any verified file to open the exact saved copy. Show its final name. Omit **Share or export**. If opening fails, give a clear message or an app chooser and allow another attempt. **Done** returns to the paired session, where either side can send again.
+5. **Return to pairing.** When a session ends or a transfer stops without a live pair, return directly to the home screen and renew the QR. Show the reason for an interruption there. Keep access to verified files from a partial batch. Preserve completed receipts and the sender’s retry option while paired.
+
+## Failure experience
+
+| Condition | Suggested message and actions |
+|---|---|
+| No reachable LAN and one or both devices offline | “Connect both devices to the same Wi-Fi, or turn on a hotspot on one device and join it from the other. Scan the new code when it appears.” Offer network settings and retry. |
+| Signaling unavailable | “The pairing service is unavailable. Try again or use the same Wi-Fi.” Keep LAN available. |
+| Direct WebRTC connection fails | “We couldn’t connect the devices directly. A VPN, firewall or network restriction may be blocking the connection. Try another network or a hotspot.” Offer retry. |
+| Invitation expired, already used or cancelled | “Ask the sender for a new QR code.” |
+| Identity mismatch | “We couldn’t verify this device. Scan a fresh code from the sender.” End the attempt. |
+| Storage full, file changed, integrity failure or disconnect | Identify the affected file and cause when known. Keep verified files. Offer retry for incomplete files. |
+
+## Release criteria
+
+- A LAN transfer succeeds with internet disabled on both devices, including a phone on Wi-Fi paired with a wired computer. No external account, STUN or signaling is needed.
+- Matching Wi-Fi names alone never establish trust. Client isolation, duplicate private addresses and changed networks produce understandable outcomes.
+- A successful internet transfer uses direct WebRTC. Confirm that no selected ICE candidate is a relay and signaling can close before file transfer finishes.
+- A blocked direct path ends in actionable guidance. No TURN URL, fallback proxy, background file upload or misleading success.
+- Cancel, reject, partial selection, duplicate names, zero-byte files, Unicode filenames, low storage and damaged payloads have explicit tests. Large file handling uses bounded memory.
+- Identify file content by its full SHA-256 digest. Renaming a file preserves its content identity. Changing its bytes changes that identity even if the name and size stay the same. Each offered copy requires approval and can be saved separately. Let receivers recognize recent verified copies during the current pairing without keeping a permanent file history.
+- **UI-01** Use the system light or dark Ivory appearance throughout the app, including launch surfaces, focus, selection, errors and feedback. Keep the QR dark on a light field with clear margins. Maintain contrast and preserve camera and user content.
+- **UI-02** On phones, group the current task with a reachable primary action. Keep actions usable at narrow widths, with large type, during rotation and with the keyboard open. Allow a direct portrait pull at the top to bring the heading within reach. Retain that space until the user scrolls up or geometry changes. Keep bottom controls fixed and turn reach off in landscape.
+- **UI-03** Show the matching-code request, role, selected files, progress and results distinctly. Preserve approval gates, the native Back gesture, cancellation and retries. A press applies only to the request or offer shown when it began. A replacement requires a fresh tap. Appearance changes must preserve pending edits, selections and connection state.
+- **PAIR-01** One pairing permits sending in both directions. Cover either peer sending first, selection, decline, simultaneous offers, cancellation and disconnect. The device hosting a hotspot may be the receiver.
+- **PAIR-02** On the pairing screen, advertise and detect nearby instances on connected Wi-Fi only, including when a phone also has cellular data. Stop discovery on Wi-Fi loss, pairing and mobile backgrounding. Remove stale peers and resume on return. Never advertise QR credentials, system hostnames or file metadata. Keep the list off mobile screens and the camera off desktop screens.
+- **PAIR-04** Give each installation a locally saved, editable public name. Explain visibility when renaming. Show names in the desktop list, the pairing request and the active LAN session. Names must survive QR renewal and restart. Support unnamed older peers and keep certificate and code verification independent of the name.
+- **PAIR-03** A nearby listing grants no access. Check the selected peer’s certificate and require matching-code confirmation before establishing a session. Keep file acceptance separate from pairing. Test desktop to desktop and desktop to mobile.
+- Show the current transfer role and actionable errors. Do not collect, print, display or export a session log in any app build.
+
+## Scope boundaries
+
+Optical file transfer through animated QR frames, flashlight messaging, clipboard sync, calling, translation, whiteboards, mandatory Bluetooth discovery and automatic hotspot provisioning are outside the first release. QR carries pairing information only. Resuming from a byte offset and remote invitation links are later options. Retry from the beginning is acceptable for the first slice.

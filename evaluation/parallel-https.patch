@@ -1,0 +1,420 @@
+diff --git a/app/lib/lan.dart b/app/lib/lan.dart
+--- a/app/lib/lan.dart
++++ b/app/lib/lan.dart
+@@ -84,13 +84,19 @@
+     this._clock,
+     this._report,
+     this._onPaired,
++    this._three,
+   );
+   late final File _source;
+   final void Function()? _onPaired;
+   bool get claimed => _peer != null;
+   bool _hasOffer = false;
+   final Report? _report;
+-  bool _started = false, _sent = false;
++  final bool _three;
++  int get _width => _three && offer.size >= 3 ? 3 : 1;
++  final _claimedParts = <int>{};
++  int _sentBytes = 0, _finishedParts = 0;
++  bool get _started => _claimedParts.isNotEmpty;
++  bool _sent = false;
+   final List<HttpServer> _servers;
+   final Invitation invite;
+   late final Offer offer;
+@@ -148,6 +154,7 @@
+   }
+ 
+   static Future<LanSender> listen({
++    bool three = false,
+     Addresses addresses = localAddresses,
+     DateTime Function() clock = DateTime.now,
+     Report? report,
+@@ -188,6 +195,7 @@
+       clock,
+       report,
+       onPaired,
++      three,
+     );
+     if (stopped?.call() ?? false) {
+       await sender.cancel();
+@@ -227,30 +235,48 @@
+     return true;
+   }
+ 
+-  Future<void> _send(HttpResponse res) async {
+-    _started = true;
+-    _deadline?.cancel();
++  Future<void> _send(HttpResponse res, int index) async {
++    // Reserve synchronously before the first await to reject duplicate requests.
++    if (!_claimedParts.add(index)) {
++      res.statusCode = 403;
++      return res.close();
++    }
++    if (_claimedParts.length == 1) {
++      _deadline?.cancel();
++      _report?.call(Phase.transferring, 0);
++      if (_width > 1) {
++        _deadline = Timer(
++          const Duration(seconds: 30),
++          () => _finish(Outcome.failed),
++        );
++      }
++    }
++    if (_claimedParts.length == _width) _deadline?.cancel();
++    final start = offer.size * index ~/ _width;
++    final end = offer.size * (index + 1) ~/ _width;
+     var count = 0;
+     try {
+       if (await _source.length() != offer.size) throw Damaged();
+       res.headers.contentType = ContentType.binary;
+-      res.contentLength = offer.size;
+-      _report?.call(Phase.transferring, 0);
++      res.contentLength = end - start;
++      if (_width > 1) res.headers.set('X-Start', start);
+       await res
+           .addStream(
+-            _source.openRead(0, offer.size).map((chunk) {
++            _source.openRead(start, end).map((chunk) {
+               if (_closed) throw Cancelled();
+               count += chunk.length;
+-              _report?.call(Phase.transferring, count);
++              _sentBytes += chunk.length;
++              _report?.call(Phase.transferring, _sentBytes);
+               return chunk;
+             }),
+           )
+           .timeout(const Duration(hours: 12));
+-      if (count != offer.size) throw Damaged();
+-      _sent = true;
++      if (count != end - start) throw Damaged();
++      final last = ++_finishedParts == _width;
++      if (last) _sent = true;
+       await res.close();
+-      if (_closed) return;
+-      _report?.call(Phase.verifying, count);
++      if (_closed || !last) return;
++      _report?.call(Phase.verifying, _sentBytes);
+       _deadline = Timer(
+         const Duration(minutes: 5),
+         () => _finish(Outcome.failed),
+@@ -275,6 +301,7 @@
+       utf8.encode(
+         jsonEncode({
+           'sessionId': invite.id,
++          if (_hasOffer && _width > 1) 'streams': _width,
+           'access': _peer,
+           if (_hasOffer)
+             'files': {
+@@ -327,9 +354,14 @@
+           await res.close();
+           return;
+         }
+-        if (_hasOffer && action == 'download/${offer.id}' && !_started) {
+-          await _send(res);
+-          return;
++        if (_hasOffer) {
++          for (var index = 0; index < _width; index++) {
++            final suffix = _width == 1 ? '' : '/part/$index';
++            if (action == 'download/${offer.id}$suffix') {
++              await _send(res, index);
++              return;
++            }
++          }
+         }
+         final outcome = switch (action) {
+           'decline' when !_started => Outcome.declined,
+@@ -373,7 +405,12 @@
+ }
+ 
+ class LanReceiver {
+-  LanReceiver({this.candidates});
++  LanReceiver({this.candidates, this.three = false});
++  final bool three;
++  int _width = 1;
++  final _ports = <int>{};
++  int get dataSockets => _ports.length;
++  int peakActive = 0;
+   final List<Endpoint> Function(List<Endpoint>)? candidates;
+   HttpClient? _client;
+   late Endpoint _endpoint;
+@@ -473,6 +510,9 @@
+                 !RegExp(r'^[a-zA-Z0-9_-]{43}=$').hasMatch(access)) {
+               throw Rejected();
+             }
++            final width = (data as Map)['streams'] ?? 1;
++            if (width != (three && size >= 3 ? 3 : 1)) throw Rejected();
++            _width = width as int;
+             _access = access;
+             return _offer = (
+               id: files.keys.single,
+@@ -569,25 +609,66 @@
+       // Reserve a fresh directory so an existing file is never a rename target.
+       folder = await destination.createTemp('Transfer-');
+       final part = File(p.join(folder.path, '.${token(12)}.part'));
+-      final res = await _post('download/${_offer.id}', _access);
+-      if (res.statusCode != 200 || res.contentLength != _offer.size) {
+-        throw Damaged();
+-      }
++      var received = 0, active = 0, position = 0;
+       final output = await part.open(mode: FileMode.writeOnly);
+-      var received = 0;
++      // One file handle and one pending write per response at most. Avoid
++      // whole-part buffering, a second merge pass, and concurrent seeks.
++      Future<void> writer = Future.value();
++      Future<void> download(int index) async {
++        final start = _offer.size * index ~/ _width;
++        final end = _offer.size * (index + 1) ~/ _width;
++        final suffix = _width == 1 ? '' : '/part/$index';
++        final res = await _post('download/${_offer.id}$suffix', _access);
++        if (res.statusCode != 200 ||
++            res.contentLength != end - start ||
++            (_width > 1 && res.headers.value('X-Start') != '$start')) {
++          throw Damaged();
++        }
++        final port = res.connectionInfo?.localPort;
++        if (port != null) _ports.add(port);
++        active++;
++        if (active > peakActive) peakActive = active;
++        var offset = start;
++        try {
++          await for (final chunk in res.timeout(const Duration(seconds: 30))) {
++            if (_cancelled) {
++              await _stopping;
++              throw Cancelled();
++            }
++            if (offset + chunk.length > end) throw Damaged();
++            writer = writer.then((_) async {
++              if (_cancelled) {
++                await _stopping;
++                throw Cancelled();
++              }
++              if (position != offset) await output.setPosition(offset);
++              await output.writeFrom(chunk);
++              offset += chunk.length;
++              position = offset;
++              received += chunk.length;
++              onProgress?.call(received);
++              if (_cancelled) {
++                await _stopping;
++                throw Cancelled();
++              }
++            });
++            await writer;
++          }
++          if (offset != end) throw Damaged();
++        } finally {
++          active--;
++        }
++      }
++
+       try {
+-        await for (final chunk in res.timeout(const Duration(seconds: 30))) {
+-          if (_cancelled) throw Cancelled();
+-          received += chunk.length;
+-          if (received > _offer.size) throw Damaged();
+-          await output.writeFrom(chunk);
+-          onProgress?.call(received);
+-          if (_cancelled) {
+-            await _stopping;
+-            throw Cancelled();
+-          }
+-        }
++        await Future.wait([for (var i = 0; i < _width; i++) download(i)]);
+         await output.flush();
++      } catch (_) {
++        if (_cancelled) {
++          await _stopping;
++          throw Cancelled();
++        }
++        rethrow;
+       } finally {
+         await output.close();
+       }
+diff --git a/evaluation/lib/main.dart b/evaluation/lib/main.dart
+--- a/evaluation/lib/main.dart
++++ b/evaluation/lib/main.dart
+@@ -10,9 +10,16 @@
+ import 'metrics.dart';
+ import 'rtc.dart';
+ 
+-Future<String> httpsSend(File file, String host, Metrics m, bool cancel) async {
++Future<String> httpsSend(
++  File file,
++  String host,
++  Metrics m,
++  bool cancel,
++  bool three,
++) async {
+   m.mark('arm');
+   final sender = await LanSender.listen(
++    three: three,
+     addresses: () async => [host],
+     report: (phase, count) {
+       if (phase == Phase.transferring) {
+@@ -45,8 +52,9 @@
+   int size,
+   Metrics m,
+   bool cancel,
++  bool three,
+ ) async {
+-  final client = LanReceiver();
++  final client = LanReceiver(three: three);
+   m.mark('connect');
+   final offer = await client.connect(invite);
+   if (offer.size != size || offer.name != 'fixture.bin') {
+@@ -76,6 +84,9 @@
+     await stopping;
+     if (!cancel || !await dir.list().isEmpty) rethrow;
+     return 'cancelled';
++  } finally {
++    m.data['sockets'] = client.dataSockets;
++    m.data['peakActive'] = client.peakActive;
+   }
+ }
+ 
+@@ -101,6 +112,7 @@
+     }
+     final size = config['size'] as int;
+     final rtc = config['protocol'] == 'rtc';
++    final three = config['protocol'] == 'https3';
+     final cancel = config['cancel'] == true;
+     final dir = Directory(config['folder'] as String);
+     String outcome;
+@@ -109,7 +121,7 @@
+       if (await source.length() != size) throw StateError('Wrong fixture');
+       outcome = rtc
+           ? await rtcSend(source, local, peer, m, cancel)
+-          : await httpsSend(source, local, m, cancel);
++          : await httpsSend(source, local, m, cancel, three);
+     } else {
+       await dir.create(recursive: true);
+       if (!await dir.list().isEmpty) throw StateError('Stale output folder');
+@@ -118,7 +130,7 @@
+       if (invite.endpoints.single.$1 != peer) throw Rejected();
+       outcome = rtc
+           ? await rtcReceive(dir, invite, local, size, m, cancel)
+-          : await httpsReceive(dir, invite, size, m, cancel);
++          : await httpsReceive(dir, invite, size, m, cancel, three);
+     }
+     m.finish(outcome);
+     await stdout.flush();
+diff --git a/evaluation/tool/bench.py b/evaluation/tool/bench.py
+--- a/evaluation/tool/bench.py
++++ b/evaluation/tool/bench.py
+@@ -103,7 +103,7 @@
+ 
+ def run(case):
+     protocol,direction,mb,mode=case.split(':')
+-    assert protocol in ('rtc','https') and direction in ('f','r') and mode in ('ok','cancel')
++    assert protocol in ('rtc','https','https3') and direction in ('f','r') and mode in ('ok','cancel')
+     size=int(mb)*1000000
+     reverse=direction=='r'
+     assert 1_000_000<=size<=5_000_000_000
+@@ -146,6 +146,10 @@
+             assert results[role]['digest']==digest
+             assert results[role]['outcome']==('completed' if mode=='ok' else 'cancelled')
+             if mode=='ok': assert results[role]['bytes']==size
++        if protocol != 'rtc':
++            expected = 3 if protocol == 'https3' else 1
++            assert results['receive']['sockets'] == expected
++            assert results['receive']['peakActive'] == expected
+         record(['pass',case,int(time.time())])
+     finally:
+         for proc in processes.values():
+diff --git a/evaluation/test/parallel_test.dart b/evaluation/test/parallel_test.dart
+new file mode 100644
+--- /dev/null
++++ b/evaluation/test/parallel_test.dart
+@@ -0,0 +1,91 @@
++import 'dart:io';
++
++import 'package:flutter_test/flutter_test.dart';
++import 'package:path/path.dart' as p;
++import 'package:universal_file_transfer/lan.dart';
++
++void main() {
++  late Directory root;
++  late Directory dest;
++  late File file;
++  late LanSender sender;
++  late LanReceiver peer;
++
++  setUp(() async {
++    root = await Directory.systemTemp.createTemp('https3-');
++    dest = await Directory(p.join(root.path, 'saved')).create();
++    file = File(p.join(root.path, 'fixture.bin'));
++    sender = await LanSender.listen(
++      addresses: () async => ['127.0.0.1'],
++      three: true,
++    );
++    peer = LanReceiver(three: true);
++  });
++  tearDown(() async {
++    await sender.cancel();
++    await root.delete(recursive: true);
++  });
++  Future<void> offer(int size) async {
++    await file.writeAsBytes(
++      List.generate(size, (i) => (i * 31 + i ~/ 127) % 251),
++    );
++    await sender.share(file);
++    await peer.connect(sender.invite);
++  }
++
++  test('three pinned sockets deliver each uneven byte exactly once', () async {
++    const size = 3145733;
++    await offer(size);
++    expect(peer.dataSockets, 0);
++    var progress = 0;
++    final saved = await peer.accept(
++      dest,
++      onProgress: (n) {
++        expect(n, greaterThan(progress));
++        expect(n, lessThanOrEqualTo(size));
++        progress = n;
++      },
++    );
++    expect(progress, size);
++    expect(peer.dataSockets, 3);
++    expect(await sender.done, Outcome.completed);
++    expect(await saved.readAsBytes(), await file.readAsBytes());
++  });
++
++  test('cancel all concurrent streams and discard the partial file', () async {
++    await offer(4000001);
++    Future<void>? stopping;
++    await expectLater(
++      peer.accept(
++        dest,
++        onProgress: (n) {
++          if (n >= 500000) stopping ??= peer.cancel();
++        },
++      ),
++      throwsA(isA<Cancelled>()),
++    );
++    await stopping;
++    expect(await sender.done, Outcome.cancelled);
++    expect(await dest.list().isEmpty, isTrue);
++  });
++  test(
++    'a modified range fails the whole-file digest and sends no receipt',
++    () async {
++      await offer(250001);
++      final corrupted = await file.readAsBytes();
++      corrupted[170000] ^= 0xff;
++      await file.writeAsBytes(corrupted);
++      await expectLater(peer.accept(dest), throwsA(isA<Damaged>()));
++      expect(await sender.done, Outcome.failed);
++      expect(await dest.list().isEmpty, isTrue);
++    },
++  );
++  for (final size in [0, 1, 2, 3, 4, 5]) {
++    test('tiny file of $size bytes has no empty ranges', () async {
++      await offer(size);
++      final saved = await peer.accept(dest);
++      expect(await saved.readAsBytes(), await file.readAsBytes());
++      expect(await sender.done, Outcome.completed);
++    });
++  }
++}
