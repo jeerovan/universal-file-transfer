@@ -2,11 +2,9 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background>
         <shape android:shape="rectangle">
-            <solid android:color="#FFF9E9" />
+            <solid android:color="#F2F2F2" />
         </shape>
     </background>
-    <foreground>
-        <!-- Keep the four dots inside the launcher mask's safe area. -->
-        <inset android:drawable="@drawable/launcher_logo" android:inset="10%" />
-    </foreground>
+    <!-- Android 8–12 launchers do not apply the system monochrome layer. -->
+    <foreground android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
