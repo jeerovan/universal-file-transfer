@@ -2,7 +2,7 @@
 
 [Product decisions](../PRD.md) · [Existing Worker](WORKER-REVIEW.md) · [Source map](../references/README.md)
 
-The LAN session and common file workflow are implemented in `app/`. The [WebRTC adapter](../evaluation/lib/session_channel.dart) is tested with native data channels. Native internet signaling remains a design. The website currently requires online pairing even on a shared LAN.
+The Flutter app implements the LAN session, [native negotiation](../app/lib/internet.dart), [WebRTC adapter](../app/lib/session_channel.dart) and shared file workflow. The website uses a separate v1 pairing service and requires online pairing even on a shared LAN.
 
 ## Milestone 1 decision and wire format
 
@@ -36,16 +36,38 @@ For nearby pairing the desktop that selected the listing takes the scanner role 
 
 The LAN control channel uses Dart WebSocket ping/pong on both peers at a 20-second interval. Review expiry is separate from connection liveness. A missed pong can end the channel. Transfer stalls and missing save confirmations retain their own deadlines. The app derives the visible role and progress from the current transfer. It keeps the latest interruption message and any verified files for recovery without recording a session history.
 
-File content is identified by the full SHA-256 digest computed during preparation and verified from the staged bytes. Each occurrence has a separate random file ID for approval, routing, progress and receipts. This keeps identical copies independently selectable without putting content hashes in URLs. Names are used for display and safe destination naming. After a successful verified save, the receiving session remembers the most recent 1,000 distinct content hashes in memory. A repeated hash adds a review note. It never authorizes, skips or replaces a transfer. Closing the session clears this set.
+Each occurrence has a random file ID for approval, routing, progress and receipts. Names are for display and safe destination naming. Both transports use the same SHA-256 metadata and verify the bytes staged by the receiver before finalizing a save.
+
+Android queries the batch for display names and available lengths before opening the first stream. The picker reports these details locally, then computes SHA-256 during the bounded native copy from the document provider. It reports aggregate byte counts at most ten times per second. Preview rows have no sendable file handles. Only the completed result supplies private paths, sizes and digests. Cancel interrupts that pick and invalidates its callbacks. Send checks the private files and requests approval directly when the copies still match. A changed copy requires a fresh hash.
+
+On Android 8.1 and later, derive milliseconds from [the OS modification timestamp](https://developer.android.com/reference/android/system/StructStat#st_mtim). On the A30, Java's `File.lastModified()` discarded the fraction of a second while Dart's `File.stat()` retained it. The resulting mismatch caused a second hash pass on unchanged files. Earlier Android versions retain the Java fallback. A precision mismatch there can still trigger a safe rehash.
+
+Other pickers start a cancellable local read while the sender reviews the selection. Send can await a read in progress. Reuse is restricted to the current selection and checked against source metadata before publishing the offer. On Windows the check includes [FILE_BASIC_INFO.ChangeTime](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_basic_info) so restoring a file’s modification time after a same-size edit invalidates the earlier digest. If the stamp is unavailable, Send hashes the file. No digest cache survives selection disposal. Retries require a fresh offer.
+
+An incoming offer goes straight to review. The receiving app never scans the destination, previous transfer folders or their contents. It leaves any legacy `received-folders.jsonl` untouched. Repeated offers require fresh approval and transfer the approved bytes again, even when the receiver previously verified the same hash. The approval applies only to the reviewed batch. A delayed destination lookup or storage permission result cannot accept a withdrawn, expired or replaced offer.
+
+The receiver saves directly in the approved directory. The first occurrence of a filename may replace a regular file with that name. A duplicate name in the same selection receives a numbered suffix using point lookups that exclude other offered names and existing entries. Directories and links are never valid replacement targets.
 
 New app invitations include `session: 1`. The scanner opens `/uft/1/pair` on the advertised endpoint via a certificate-pinned HTTPS WebSocket upgrade. Headers carry the QR bearer secret, `X-Session` and an independent random 32-byte `X-UFT-Access` credential. The listener rechecks the address set and expiry and atomically claims one peer. The encrypted WebSocket carries control messages and liveness checks. No file names or paths appear in the QR. Both devices show the same short session label. The scanner needs no inbound listener.
 
 1. After pairing, either side can select files. `offer` carries a random batch ID and a map of file IDs, names, lengths and SHA-256 digests. Before acceptance no file data is requested. A single batch may be pending. A received offer supersedes local selection or hashing. When two published offers cross, the device displaying the QR wins and the scanner reviews that offer. No automatic acceptance occurs.
 2. The receiving user chooses a nonempty subset or declines. `accept` carries unique selected IDs. Unknown IDs, duplicates and unrequested ranges are rejected. The receiver can `decline` and the sender can `withdraw` the pending batch. At the one-minute review deadline either side can send its respective message with `expired: true`. Each operation retires only that batch. A retry has fresh IDs and requires fresh consent. The sender remembers up to 32 withdrawn IDs to ignore replies already in flight. The receiver discards unused staging if acceptance crossed a withdrawal. Both endpoints need this update for withdrawal to preserve the connection.
 3. The scanner drives up to three simultaneous pinned HTTPS POSTs to `/uft/1/data/{batchId}/{index}`. Each uses the session bearer credential and an exact `X-Start` offset. When the scanner sends, the request body carries the approved range and the listener answers 204. When the scanner receives, the listener sends `start` after validating acceptance, then the scanner requests each range with an empty body and checks the response offset and length. Only authorized indices can be consumed and each is usable once.
-4. The sender reports `sent`. After every selected file has passed the staged-file checks below, the receiver returns `saved` with the digest of the approved selection. The sender validates it and replies `confirmed`. Both peers can now offer another batch in the same session. Loss of the confirmation preserves saved files. Disconnect, cancellation during transfer, malformed messages and transfer errors close the session and discard unfinished files.
+4. The sender reports `sent`. After every selected file has passed the staged-file checks below, the receiver returns `saved` with the digest of the approved selection. The sender validates it and replies `confirmed`. Both peers can now offer another batch in the same session. Loss of the confirmation preserves saved files. Disconnect, malformed messages and transfer errors close the session and discard unfinished files.
 
-The [session state machine](../app/lib/session.dart) also accepts authenticated, reliable ordered WebRTC data channels. Either side can send after the channel opens. The same offer, approval and receipt checks run over that channel. Binary chunks are at most 16 KiB with 512 KiB of unacknowledged bytes. Cumulative credits follow disk writes. The local integration test exchanges SDP in memory. Production Cloudflare signaling and internet discovery are outside this test.
+The sender advertises `batchCancel: true` in `offer` and the receiver echoes it in `accept`. With this capability, either peer can stop an active transfer before committing its receipt. Each sends one final `cancel` for the batch ID. Simultaneous requests acknowledge each other. The ordered channel drains earlier packets, including untagged WebRTC frames, before the next offer. Cancellation wakes stalled credit waits. Once both peers expect a stop, the scanner closes its HTTPS data sockets and recreates pinned connections on demand. The control socket stays open. Each peer waits for its workers, removes incomplete files and keeps verified saves and their hashes. A retry starts from zero with a new offer and explicit approval. The session closes if the peer does not acknowledge cancellation within 15 seconds or if an older peer lacks this capability. After acknowledgement, disk cleanup has the same five-minute limit as verification.
+
+The [session state machine](../app/lib/session.dart) also accepts authenticated, reliable ordered WebRTC data channels. Either side can send after the channel opens. The same offer, approval and receipt checks run over that channel. Binary chunks are at most 16 KiB with 512 KiB of unacknowledged bytes. Cumulative credits follow disk writes. At each file boundary the receiver closes the writer, then queues verification in file order. Only one file is hashed at a time. This lets the receiver handle cancellation during a slow hash. The evaluation harness exchanges SDP in memory. The app's native integration test can use a local Worker or the isolated Cloudflare development Worker.
+
+### Shared file blocks
+
+Paired native peers negotiate `zstd: 1` in each offer and acceptance, on both HTTPS and WebRTC. Without mutual support they send raw bytes. Only approved files are sampled. For files over 192 KiB, [the sender](../app/lib/zstd_blocks.dart) tries Zstandard level 1 on 64 KiB each from the beginning, middle and end. The three HTTPS workers share one sample result per file. If the aggregate saving exceeds 10%, the sender tries each independent 256 KiB block within a range. Smaller files go straight to the block check, except files of 16 bytes or less, which stay raw. Each block must itself save more than 10% or it goes out raw. Sampling and codec work run in background isolates.
+
+The [receiver](../app/lib/file_blocks.dart) groups small reads per range, writes up to 256 KiB at a time and drains each tail separately. On slow raw streams an incoming fragment can trigger an early write after one second. The receiver derives the original block length from the remaining range. It accepts only known-size, single-segment Zstandard frames without dictionaries or checksums and bounds both the decoder window and output to the expected block size. Malformed or interrupted data cannot produce a saved receipt. Progress, speed, duplicate checks, SHA-256 and receipts use original bytes. Cancelling discards unfinished blocks.
+
+**HTTPS** keeps fixed-length bodies for raw files. Negotiated ranges that use block encoding carry `X-UFT-Blocks: zstd-v1` and HTTP chunked transfer encoding. Each application block starts with a four-byte unsigned big-endian payload length. A length equal to the expected original count signals raw data. A shorter length must meet the savings threshold and contain one valid frame. HTTP chunk boundaries have no application meaning. The exact approved range must be consumed with no trailing data.
+
+**WebRTC** retains its existing wire format. A `zstd` control message identifies the batch, current file and encoded byte count before a compressed block. Both kinds of data use binary messages of at most 16 KiB. The sender reserves credit for the entire original block before its compression header. The receiver normally returns credit after 256 KiB of writes. If a short read leaves less than one frame free in the 512 KiB window, the receiver acknowledges earlier writes immediately so the sender can fill the next group. Buffered bytes earn no credit. Signaling carries no file data.
 
 ### Earlier single-direction peers
 
@@ -66,7 +88,7 @@ The original download protocol remains available for earlier versions. The devic
 
 For older single-use transfers, the wait for files remains two minutes. Once files are offered, this app allows one minute for approval. New sessions start with pairing and wait for either side to select files.
 
-An offline invitation requires an HTTPS listener on a private address belonging to a Wi-Fi or hotspot interface, or to Ethernet on desktop. Internet validation and discovery are independent of this check. A private address on a cellular or VPN interface alone cannot authorize a LAN invitation. The Windows runner supplies active network interface indices from [the system interface table](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2). Other platforms use recognized interface names. Unusual device or adapter names can require additional support. A mobile-data-only invitation depends on the future internet pairing service.
+An offline invitation requires an HTTPS listener on a private address belonging to a Wi-Fi or hotspot interface, or to Ethernet on desktop. Internet validation and discovery are independent of this check. A private address on a cellular or VPN interface alone cannot authorize a LAN invitation. The Windows runner supplies active network interface indices from [the system interface table](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2). Other platforms use recognized interface names. Unusual device or adapter names can require additional support. A mobile-data-only QR depends on a live signaling room.
 
 Each unused invitation is valid for five minutes. The app listens to platform connectivity events, rechecks eligibility immediately before displaying the QR, checks every two seconds and rechecks at claim. Network events, changed addresses and expiry close the old listeners and rotate the credentials. With no LAN address, the app keeps the hotspot prompt visible and retries every three seconds. Active pairs are excluded from rotation. If the OS suppresses an event and the eligible address set is unchanged, the invitation still rotates at expiry.
 
@@ -74,21 +96,23 @@ Each unused invitation is valid for five minutes. The app listens to platform co
 
 The sender pre-hashes each source. The scanner queues one job per selected file up to 50,000,000 bytes, including empty files. Above that boundary it queues three non-overlapping ranges with exclusive offsets `floor(size × i / 3)` for boundaries 0 through 3. The threshold applies per file. Three workers share the queue, taking the next job as each finishes. The listener also limits active data requests to three, claims the approved route before opening a file and rejects replays. Data connections can be reused. Control requests can proceed independently, including cancellation.
 
-Write chunks to one random staging file per destination in a fresh transfer directory. Serialize seeks and writes for each file. Each worker waits for its write before reading further. A file is flushed, closed, checked for exact length, reread for SHA-256 and renamed only after its final part finishes. Duplicate names receive distinct paths. On failure, stop remaining downloads, delete unfinished files and keep verified saves. If the final receipt fails, keep all verified files. Retry uses a new invitation and starts at byte zero. Crashes and forced termination can leave staging files.
+Both session transports and the legacy LAN receiver use the same staging code. Write chunks to random files in a temporary directory under the destination. Serialize seeks and writes for each file. Each worker waits for its write before reading further. Flush and close the file, check its exact length and SHA-256, then check the target type and cancellation state before a same-filesystem rename. Never truncate an existing target during the transfer. A failure discards unfinished staging files and retains earlier verified saves. Cleanup removes only the temporary directory. If the final receipt fails, keep all verified files. A forced process termination can leave staging files.
+
+**Default destinations.** The receiver resolves storage once per approval. Desktops use the system Downloads directory through `path_provider`, with a Downloads directory under the user profile as the fallback. Both macOS sandbox profiles grant Downloads read and write access. Android uses public Download on the primary volume and requests legacy write access only through Android 10. iOS exposes Documents through Files. No private Android save history is copied or scanned.
+
+Both transports call the same publication step after verification. Android checks image bounds or the video track off the UI thread, moves supported media into Pictures or Movies and requests indexing of that individual file. A non-exported provider grants temporary read access when a row is tapped. iOS asks Photos for add-only access and retains a temporary Quick Look copy for the receipt. A rejected gallery import falls back to the ordinary destination. Each row reports the actual outcome, including completed files retained after cancellation.
 
 ## LAN transport evaluation
 
 Keep pinned HTTPS as the default LAN transport. The [desktop comparison](TRANSPORT-EVALUATION.md) demonstrated an offline WebRTC data channel after a single authenticated HTTPS signaling exchange. With outbound UDP restricted, the UDP-only build could signal but could not open a channel. Direct ICE-TCP succeeded under the same restriction. Both WebRTC variants still needed authenticated local signaling. The experiment lives in [evaluation/](../evaluation/README.md) and adds no dependency to the app.
 
-Share offer review, progress, staging, integrity verification and receipt handling across transports as the internet path develops. Keep each transport's connection setup and flow control separate. The [three-connection HTTPS experiment](PARALLEL-HTTPS.md) motivated the negotiated LAN extension above. An interrupted transfer still requires a fresh invitation and acceptance.
-
-## Target design
+Both transports share offer review, progress, cancellation, staging, integrity verification and receipt handling. Keep each transport's connection setup and flow control separate. The [three-connection HTTPS experiment](PARALLEL-HTTPS.md) motivated the negotiated LAN extension above. Loss of the connection requires a fresh invitation and acceptance.
 
 ## One scan, two connection paths
 
 ~~~mermaid
 flowchart TD
-  A[Either device opens a local HTTPS listener] --> B[Display a short-lived invitation]
+  A[Either device opens a LAN listener or an online room] --> B[Display a short-lived invitation]
   B --> C[Other device scans and validates invitation]
   C --> D{Verified local endpoint reachable?}
   D -->|Yes| E[Establish authenticated LAN session]
@@ -110,7 +134,7 @@ flowchart TD
 
 ## Invitation
 
-Either peer may show the QR. The scanner may be on another network with overlapping private addresses. A device name is for display only. Proposed logical fields are listed below. Freeze the actual encoding after testing size and scan reliability.
+Either peer may show the QR. The scanner may be on another network with overlapping private addresses. A device name is for display only. The [invitation codec](../app/lib/invitation.dart) extends the existing native QR with an optional `rtc` pair. A QR without local endpoints requires this pair and has no TLS pin.
 
 | Field | Use |
 |---|---|
@@ -119,13 +143,13 @@ Either peer may show the QR. The scanner may be on another network with overlapp
 | Optional device label | Display a short, sanitized name. |
 | Local endpoints | A bounded list of live LAN IP addresses and HTTPS ports. Include usable IPv6 where supported. Never include the Wi-Fi password. |
 | TLS certificate fingerprint | Pin the local listener’s session certificate before sending the pairing capability or file metadata. |
-| Optional internet room ID and pairing identity | Reference a short-lived signaling room. Bind the WebRTC peer identity to the invitation. The service address comes from app configuration. |
+| Optional internet room ID and one-time join capability | Reference a short-lived signaling room. Bind the WebRTC peer identity to the invitation. The service address comes from app configuration. |
 
 Do not embed file listings, public IP guesses, private keys or durable credentials. STUN discovers mapped endpoints for the actual WebRTC connection when needed. Never log the full QR, SDP, invitation, secrets or peer addresses. Use established platform cryptography and reviewed pairing mechanisms. Keep proof of possession separate from the public room ID.
 
 ## Connection manager
 
-1. Start the local listener on appropriate local interfaces. A QR must remain available if the signaling service is unavailable. Skip online setup entirely when offline. If internet pairing is offered, the sender can register a pending room in parallel so it can receive a join request. Clearly refresh an invitation when endpoints change. Do not wait for a Worker response before permitting LAN pairing.
+1. Start the local listener on eligible interfaces. Publish the LAN QR before requesting a room. Skip creation when the platform reports no connectivity. If a room is available, update that QR without extending the original deadline. If signaling drops, restore the local QR. Without LAN endpoints, display an internet QR only for a live room. Refresh unused invitations on network changes.
 2. Validate the scanned format, expiry, address scope and port range. Limit endpoint count and probing time. Try only eligible LAN endpoints. Do not follow redirects or accept arbitrary URLs from the code. The matching certificate determines the intended device. Avoid a global “accept any certificate” override.
 3. Prefer the first authenticated LAN connection. A failed candidate on an overlapping subnet receives no metadata or secrets. If identity cannot be established, fail closed. An explicit rejection or identity failure must never trigger a weaker fallback.
 4. On ordinary LAN unreachability, try the invitation’s internet path if available. Both sides must reach the signaling service. Avoid treating a Wi-Fi icon, SSID, matching IP prefix or stale QR flag as proof of connectivity. If the sender was offline when the invitation was made, refresh it after network changes.
@@ -136,10 +160,10 @@ Do not embed file listings, public IP guesses, private keys or durable credentia
 
 - The existing Worker handles signaling. [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/) is a separate service at `stun:stun.cloudflare.com:3478`. The linked page also describes TURN, which is excluded here.
 - A single QR cannot carry the scanner’s future answer back to the first peer. Use an authenticated, temporary WebSocket session for offer, answer and ICE candidates. Keep application data, file names and file chunks out of signaling.
-- Preserve `/v1/create` and `/v1/join` for the website. The proposed native interface uses separate `/v2/create` and `/v2/join` routes. These are proposals, not deployed endpoints. Versioning here is independent of LocalSend's protocol version.
+- The [development Worker](../signaling/README.md) serves `/v2/create` and `/v2/join` on its own origin. The website's `/v1/create` and `/v1/join` remain separate. The app takes its trusted origin from build configuration. QR inputs cannot choose a signaling server.
 - Keep per-room state minimal, expire unused invites, bound negotiation separately after join, and apply rate and message-size limits. Do not rely on an Origin header as proof of a native client’s identity.
 - Use a reliable ordered [WebRTC data channel](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels). Configure only STUN. Check candidate types and selected pair where available. Reject relay paths and close failed sessions. Normal STUN discovery alone does not prove a connection works.
-- Prefer [incremental ICE exchange](https://webrtc.org/getting-started/peer-connections) in v2. This requires changing the message contract on both peers and the Worker. Keep signaling open through negotiation, then close it once both peers have a verified data channel. Keep v1 behavior intact.
+- Both peers exchange incremental ICE in v2. Each signs its SDP and candidates using HMAC-SHA256 with the separate invitation secret. The signature binds the room, invitation, role, message type and exact payload. Verify before handing remote descriptions or candidates to WebRTC. After direct channel verification and greeting, close signaling. A normal close immediately after the answer can still yield a working channel within the connection deadline.
 
 ## Transfer engine
 
@@ -149,4 +173,4 @@ Use one transfer state machine independent of the transport. Suggested states ar
 
 **WebRTC over the internet.** Map offer, selection, cancellation, transfer, completion and errors onto bounded control messages and binary chunks. HTTP routes cannot run unmodified over a DataChannel. Respect message-size limits and backpressure. Stream files from disk, bound in-flight data, wait for receiver progress and propagate cancellation in both directions.
 
-**Both paths.** Treat filenames as untrusted. Confine writes to the chosen destination, reject path traversal, resolve collisions, and use temporary files. Compare exact length and SHA-256, then finalize only after verification. Report sender success only after the receiver confirms the save. Keep incomplete data separate and remove it on cancellation unless explicit resume support is added.
+**Both paths.** Treat filenames as untrusted. Confine writes to the approved platform destinations, reject path traversal, resolve collisions, and use temporary files. Compare exact length and SHA-256, then finalize only after verification. Report sender success only after the receiver confirms the save. Keep incomplete data separate and remove it on cancellation unless explicit resume support is added.

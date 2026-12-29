@@ -67,10 +67,13 @@ String readCode(Uint8List bytes) {
     final reader = QRCodeReader();
     try {
       return reader.decode(bitmap).text;
-    } on ReaderException {
-      // A rendered QR can have data patterns that confuse the camera
-      // detector. For a square export, sample the module grid directly.
-      if (image.width != image.height) rethrow;
+    } catch (error) {
+      // On some exported grids ZXing's perspective transform attempts to
+      // convert a non-finite coordinate to an int and throws UnsupportedError.
+      if (image.width != image.height ||
+          (error is! ReaderException && error is! UnsupportedError)) {
+        rethrow;
+      }
       final hints = DecodeHints()..put(DecodeHintType.pureBarcode);
       return reader.decode(bitmap, hints: hints).text;
     }

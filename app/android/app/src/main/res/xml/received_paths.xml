@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="received" path="received/" />
+    <external-path name="downloads" path="Download/" />
+    <external-path name="pictures" path="Pictures/" />
+    <external-path name="videos" path="Movies/" />
 </paths>

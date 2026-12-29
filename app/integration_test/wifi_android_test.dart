@@ -12,68 +12,19 @@ import 'package:universal_file_transfer/discovery.dart';
 import 'package:universal_file_transfer/main.dart' as app;
 import 'package:universal_file_transfer/transfer_model.dart';
 
+import 'android_peer.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final device = Platform.environment['UFT_ADB_DEVICE'];
   testWidgets('Wi-Fi pairing with an authorized Android test device', (
     tester,
   ) async {
-    const package = 'com.jeerovan.universal_file_transfer';
-    Future<String> shell(List<String> args) async {
-      final result = await Process.run('adb', [
-        '-s',
-        device!,
-        'shell',
-        '-tt',
-        ...args,
-      ]).timeout(const Duration(seconds: 8));
-      if (result.exitCode != 0) throw StateError('Device UI unavailable');
-      return result.stdout as String;
-    }
-
-    Future<String> screen() async {
-      for (var attempt = 0; attempt < 3; attempt++) {
-        final xml = await shell([
-          'uiautomator',
-          'dump',
-          '--compressed',
-          '/dev/tty',
-        ]);
-        if (xml.contains('package="$package"')) {
-          expect(
-            xml.contains('Session log') || xml.contains('Copy log'),
-            isFalse,
-            reason: 'Android session controls stay out of the UI',
-          );
-          return xml;
-        }
-        if (xml.contains('<node')) break;
-        // A sleeping display can yield an empty tree during a long test.
-        await shell(['input', 'keyevent', '224']);
-        await tester.pump(const Duration(milliseconds: 500));
-      }
-      throw StateError('Test app must be visible on the phone');
-    }
-
-    Future<void> tap(String xml, String label, {bool fileRow = false}) async {
-      final button = RegExp(r'<node [^>]+>')
-          .allMatches(xml)
-          .map((m) => m[0]!)
-          .where(
-            (node) =>
-                node.contains('package="$package"') &&
-                node.contains('clickable="true"') &&
-                node.contains('enabled="true"') &&
-                (node.contains('content-desc="$label"') ||
-                    node.contains('text="$label"') ||
-                    (fileRow && node.contains(label))),
-          )
-          .single;
-      final match = RegExp(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
-          .firstMatch(button)!;
-      int mid(int i) => (int.parse(match[i]!) + int.parse(match[i + 2]!)) ~/ 2;
-      await shell(['input', 'tap', mid(1).toString(), mid(2).toString()]);
-    }
+    final phoneUi = AndroidPeer(device!, tester);
+    final shell = phoneUi.shell;
+    final screen = phoneUi.screen;
+    final tap = phoneUi.tap;
+    const package = AndroidPeer.package;
 
     Future<void> waitFor(bool Function() condition, String action) async {
       final deadline = DateTime.now().add(const Duration(seconds: 18));
@@ -180,7 +131,7 @@ void main() {
     if (Platform.environment['UFT_OPEN_CHECK'] == '1') {
       final tmp = await Directory.systemTemp.createTemp('uft-open-');
       addTearDown(() => tmp.delete(recursive: true));
-      const name = 'UFT-viewer-test.png';
+      final name = 'UFT-viewer-${p.basename(tmp.path)}.png';
       final file = await File(p.join(tmp.path, name)).writeAsBytes(
         img.encodePng(
           img.fill(
@@ -194,9 +145,9 @@ void main() {
       await tester.tap(find.text('Send file'));
       await waitFor(() => model.stage == Stage.review, 'Waiting for approval');
       var offer = await screen();
-      if (!offer.contains('Accept and save')) offer = await screen();
+      if (!offer.contains('Accept')) offer = await screen();
       expect(offer.contains(name), isTrue, reason: 'Fixture in phone offer');
-      await tap(offer, 'Accept and save');
+      await tap(offer, 'Accept');
       await waitFor(
         () => model.stage == Stage.complete,
         'Android verified save',

@@ -8,6 +8,17 @@ typedef Endpoint = (String, int);
 
 class Expired implements Exception {}
 
+/// Opaque, one-use signaling credentials. The server address isn't QR input.
+class RoomTicket {
+  final String id, join;
+  RoomTicket(this.id, this.join) {
+    if (!RegExp(r'^[\w-]{22}$').hasMatch(id) ||
+        !RegExp(r'^[\w-]{32}$').hasMatch(join)) {
+      throw const FormatException('Invalid pairing room');
+    }
+  }
+}
+
 String token(int bytes) {
   final random = Random.secure();
   return base64UrlEncode(List.generate(bytes, (_) => random.nextInt(256)));
@@ -34,6 +45,7 @@ class Invitation {
   final DateTime expires;
   final bool session;
   final String? deviceName;
+  final RoomTicket? room;
   Invitation._(
     List<Endpoint> endpoints,
     this.id,
@@ -41,8 +53,20 @@ class Invitation {
     this.pin,
     this.expires,
     this.session,
-    this.deviceName,
-  ) : endpoints = List.unmodifiable(endpoints);
+    this.deviceName, [
+    this.room,
+  ]) : endpoints = List.unmodifiable(endpoints);
+
+  Invitation withRoom(RoomTicket ticket) => Invitation._(
+    endpoints,
+    id,
+    secret,
+    pin,
+    expires,
+    true,
+    deviceName,
+    ticket,
+  );
 
   factory Invitation.issue(
     List<Endpoint> hosts,
@@ -62,6 +86,7 @@ class Invitation {
 
   String encode() => jsonEncode({
     'v': 'uft/1',
+    if (room case final ticket?) 'rtc': [ticket.id, ticket.join],
     if (session) 'session': 1,
     if (deviceName != null) 'name': deviceName,
     'id': id,
@@ -100,10 +125,15 @@ class Invitation {
         }
       }
 
+      final session = (data as Map)['session'] == 1;
+      final room = switch (data['rtc']) {
+        [String room, String join] when session => RoomTicket(room, join),
+        null when !data.containsKey('rtc') => null,
+        _ => throw invalid,
+      };
       if (!valid(id, 16) ||
           !valid(secret, 32) ||
-          !valid(pin, 32) ||
-          hosts.isEmpty ||
+          (hosts.isEmpty ? room == null || pin.isNotEmpty : !valid(pin, 32)) ||
           hosts.length > maxHosts) {
         throw invalid;
       }
@@ -130,8 +160,9 @@ class Invitation {
         secret,
         pin,
         DateTime.fromMillisecondsSinceEpoch(expiry),
-        (data as Map)['session'] == 1,
+        session,
         DeviceNames.parse(data['name']),
+        room,
       );
     }
     throw invalid;

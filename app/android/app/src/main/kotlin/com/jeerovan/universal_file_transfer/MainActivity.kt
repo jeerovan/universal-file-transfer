@@ -18,6 +18,8 @@ class ReceivedFileProvider : FileProvider()
 class QrFileProvider : FileProvider()
 
 class MainActivity : FlutterActivity() {
+    private val documents = DocumentPicker(this)
+    private val downloads = Downloads(this)
     private var multicast: WifiManager.MulticastLock? = null
 
     // The default network can be cellular when Wi-Fi has no internet.
@@ -82,6 +84,14 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jeerovan.uft/files")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "downloads" -> downloads.directory(result)
+                    "galleryDirectory" -> downloads.gallery(call, result)
+                    "scan" -> downloads.scan(call.arguments as String, result)
+                    "choose" -> documents.open(call, result, flutterEngine.dartExecutor.binaryMessenger)
+                    "cancelPick" -> {
+                        documents.cancel(call.arguments as String)
+                        result.success(null)
+                    }
                     "open" -> result.success(openReceivedFile(call.arguments as String))
                     "shareQr" -> try {
                         shareQr(call.arguments as String)
@@ -105,7 +115,24 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    @Deprecated("Forward the platform document picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!documents.handle(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        if (!downloads.permissionResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
     override fun onDestroy() {
+        documents.dispose()
+        downloads.dispose()
         listen(false)
         super.onDestroy()
     }

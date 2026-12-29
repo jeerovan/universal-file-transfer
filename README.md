@@ -2,8 +2,8 @@
 
 Pair once to transfer files directly between devices. Use HTTPS on a reachable local network, direct WebRTC across networks, and clear hotspot instructions when neither works. File contents never go through an application relay.
 
-**Project state · 28 December 2026**
-The [Flutter app](app/README.md) supports QR-paired LAN transfers of individual files and batches for Android, iOS, Windows, macOS and Linux. See the [milestone checks](docs/IMPLEMENTATION.md) for tested targets and remaining hardware work. The shared workflow has also been tested over direct WebRTC data channels using local test signaling. Internet pairing through the native signaling service is still planned. The existing Jeerovan Connect website and deployed v1 Worker are separate projects.
+**Project state · 29 December 2026**
+The [Flutter app](app/README.md) targets Android, iOS, Windows, macOS and Linux. It prefers pinned HTTPS on a reachable LAN. Internet-enabled builds add a one-time [native signaling room](signaling/README.md) to the same QR. Without a route over the LAN, devices can negotiate direct, encrypted WebRTC. If that fails, connect both devices to a hotspot and scan again. See the [milestone checks](docs/IMPLEMENTATION.md) for tested targets and remaining hardware work.
 
 ## Start here
 
@@ -15,13 +15,13 @@ The [Flutter app](app/README.md) supports QR-paired LAN transfers of individual 
 
 ## Pair and transfer
 
-With a usable local connection, the app shows a QR code and its remaining lifetime. Use **Share QR** to share the current invitation privately and **Scan QR from file** to open a saved PNG or JPEG. On Android and iOS, **Scan QR** also opens the camera. [Pairing instructions](app/README.md#share-a-pairing-code) cover automatic renewal and the Linux save dialog.
+When a LAN listener or internet room is available, the app shows a QR code and its remaining lifetime. To pair across networks, wait for **Internet** or **Local network or internet** on the displaying device. Use **Share QR** to share the current invitation privately and **Scan QR from file** to open a saved PNG or JPEG. On Android and iOS, **Scan QR** also opens the camera. [Pairing instructions](app/README.md#share-a-pairing-code) cover automatic renewal and the Linux save dialog.
 
 On Windows, macOS and Linux, you can also choose a Universal File Transfer device under **Nearby devices** on the same Wi-Fi. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
 
 Use the pencil beside your device name to rename it. The name stays on this installation and is visible to nearby users while pairing. Keep the app open on both devices for discovery.
 
-After pairing, either device can send files. The other device reviews each batch and accepts all or a subset. The app shares up to three HTTPS connections across the batch, splits files above 50 MB and verifies each file before saving it. Neither LAN pairing method needs internet access.
+After pairing, either device can send files. The other device reviews each batch and accepts all or a subset. LAN uses up to three HTTPS connections and splits files above 50 MB. WebRTC uses an ordered data channel with bounded, acknowledged writes. Both paths group disk writes, use [selective compression](docs/ARCHITECTURE.md#shared-file-blocks) when supported and verify each original file before saving it. Neither LAN pairing method needs internet access.
 
 The interface follows the system’s light or dark appearance. On phones, pull down at the top of a portrait screen to bring the heading closer. Scroll up to return it. The main controls stay near the bottom while you review files.
 
@@ -31,6 +31,6 @@ The interface follows the system’s light or dark appearance. On phones, pull d
 
 ## Code organization
 
-The application lives in `app/`. The reference snapshots remain outside the build. [Architecture](docs/ARCHITECTURE.md) records the selective LocalSend port and native LAN protocol. The separate [desktop benchmark](evaluation/README.md) compares [HTTPS and WebRTC on a LAN](docs/TRANSPORT-EVALUATION.md). Reserve `signaling/` for future local Worker development.
+The application lives in `app/`. The reference snapshots remain outside the build. [Architecture](docs/ARCHITECTURE.md) records the selective LocalSend port and native protocols. The [desktop benchmark](evaluation/README.md) compares [HTTPS and WebRTC on a LAN](docs/TRANSPORT-EVALUATION.md). Native pairing uses a separate development Worker. The website continues to use its own v1 Worker.
 
 No Cloudflare login or deployment configuration is needed to start. Run `flutter pub get` and `flutter run -d windows` from `app/` to try the Windows client.

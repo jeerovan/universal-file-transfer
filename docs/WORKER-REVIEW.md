@@ -26,4 +26,10 @@ Wrangler reported the production Worker `jeerovan` at version prefix `7cfb8f43` 
 
 During the original review, `tests/connect.cjs` and `tests/transfer.cjs` passed with an ephemeral local Worker and headless Edge using normal network access for STUN. Coverage included third-device rejection, invitation reuse, non-signaling message rejection, QR pairing, mutual approval, signaling closure, file byte comparisons and cancellation. Earlier restricted-network transfer testing timed out.
 
-That evidence covers the existing browser implementation. A pair of physical devices on separate networks, the new mobile clients, offline HTTPS and the proposed v2 Worker still need their own tests. For the complete website harness see `_workers/Jeerovan/README.md` in the original checkout. No production deployments are needed for the first milestone.
+That evidence covers the existing browser implementation. For the complete website harness see `_workers/Jeerovan/README.md` in the original checkout.
+
+## Native development service
+
+The website checkout at `ca84ddf` matches the snapshot for the v1 Worker and browser pairing script. Its session and transfer tests have moved on. The browser Origin restriction, one-shot exchange and immediate close are still specific to v1. The app uses a [separate v2 Worker](../signaling/README.md) and Cloudflare STUN. It does not impersonate a browser, join website rooms or change existing routes, bindings or deployments. Native and website peers have different pairing and file protocols.
+
+The native service adds incremental ICE, two-party rooms and separate waiting and negotiation deadlines. The two native peers authenticate the signed descriptions and ICE using a secret obtained from the QR. No website keys or Cloudflare credentials are packaged with the app. See [implementation evidence](IMPLEMENTATION.md#3--internet-transport) for current checks.

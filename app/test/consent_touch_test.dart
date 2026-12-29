@@ -51,13 +51,13 @@ void main() {
     'Scan QR',
     'Allow',
     'Choose files',
-    'Accept and save',
+    'Accept',
     'Decline',
   ]) {
     final replacement = switch (original) {
       'Scan QR' || 'Allow' => 'Allow',
       'Decline' => 'Decline',
-      _ => 'Accept and save',
+      _ => 'Accept',
     };
     for (final redraw in [true, false]) {
       testWidgets(
@@ -69,14 +69,14 @@ void main() {
           final m = _Decisions();
           if (original == 'Allow') m.request('FIRST');
           if (original == 'Choose files') m.stage = Stage.paired;
-          if (original == 'Accept and save' || original == 'Decline') {
+          if (original == 'Accept' || original == 'Decline') {
             m.offer('First');
           }
-          const channel = MethodChannel('plugins.flutter.io/path_provider');
+          const channel = MethodChannel('com.jeerovan.uft/files');
           var lookups = 0;
           final messenger = tester.binding.defaultBinaryMessenger;
           messenger.setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'getApplicationDocumentsDirectory') lookups++;
+            if (call.method == 'downloads') lookups++;
             return Directory.systemTemp.path;
           });
           addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -104,7 +104,12 @@ void main() {
           expect(find.byType(ScannerPage), findsNothing);
           await tester.tap(find.text(replacement).hitTestable());
           await tester.pump();
-          await tester.pump();
+          for (var i = 0; i < 80 && m.decisions.isEmpty; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+            await tester.pump(const Duration(milliseconds: 16));
+          }
           expect(m.decisions, [
             switch (replacement) {
               'Allow' => 'allowed',

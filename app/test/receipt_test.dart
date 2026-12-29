@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,10 @@ void main() {
     tester,
   ) async {
     await render(tester);
+    final location = defaultTargetPlatform == TargetPlatform.iOS
+        ? 'Files → Universal File Transfer'
+        : 'Downloads';
+    expect(find.textContaining(location), findsOneWidget);
     await tap(tester, 'report.txt');
     expect(requests, [first.path]);
     expect(find.text('Share or export'), findsNothing);

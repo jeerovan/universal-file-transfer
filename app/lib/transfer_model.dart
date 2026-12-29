@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 
 import 'device_name.dart';
 import 'discovery.dart';
+import 'file_selection.dart';
+import 'internet.dart';
 import 'invitation.dart';
 import 'lan.dart';
 import 'qr_image.dart';
@@ -14,8 +16,10 @@ import 'qr_image.dart';
 enum Stage {
   home,
   paired,
+  staging,
   waiting,
   ready,
+  offering,
   preparing,
   connecting,
   review,
@@ -29,6 +33,9 @@ const hotspot =
     'Connect both devices to the same Wi-Fi, or turn on a hotspot on one and join it from the other. Scan the new code when it appears.';
 const fresh = 'Ask the sender for a new QR code.';
 String describe(Object problem) => switch (problem) {
+  SignalingUnavailable() =>
+    'The pairing service is unavailable. Try again or use the same Wi-Fi.',
+  DirectConnectionFailed() => 'Couldn’t connect directly. Try another network or join the same Wi-Fi hotspot and scan again.',
   Expired() ||
   Rejected() => 'This invitation expired or was already used. $fresh',
   IdentityMismatch() =>
@@ -46,14 +53,18 @@ String describe(Object problem) => switch (problem) {
 };
 
 class TransferItem {
-  TransferItem(this.name, this.size) : id = null, contentHash = null;
+  TransferItem(this.name, this.size, {this.knownSize = true})
+    : id = null,
+      contentHash = null;
   TransferItem.fromOffer(Offer offer)
     : name = offer.name,
       size = offer.size,
+      knownSize = true,
       id = offer.id,
       contentHash = offer.hash;
   final String name;
   final int size;
+  final bool knownSize;
   final String? id, contentHash;
   bool selected = true;
   int bytes = 0;
@@ -65,11 +76,30 @@ class TransferModel extends ChangeNotifier {
     this.addresses = localAddresses,
     this.clock = DateTime.now,
     this.discovery,
+    this.openRoom,
     this.names,
+    this.publish = commitFile,
   }) {
     discovery?.onChanged = _discoveryChanged;
   }
   final WifiDiscovery? discovery;
+  final PublishFile publish;
+  final OpenRoom? openRoom;
+  PairingRoom? _room;
+  Invitation? _online;
+  Timer? _retryRoom;
+  bool get internetReady => _online != null && qr != null;
+  bool get internetOnly => internetReady && _sender == null;
+  bool get webRtc => _session?.webRtc == true;
+
+  void _dropRoom() {
+    _retryRoom?.cancel();
+    _online = null;
+    final room = _room;
+    _room = null;
+    unawaited(room?.close());
+  }
+
   final DeviceNames? names;
   late final _nameReady = names?.load();
   String? get deviceName => names?.value;
@@ -206,6 +236,7 @@ class TransferModel extends ChangeNotifier {
       return;
     }
     final gen = ++_generation;
+    _dropRoom();
     _stopDiscovery();
     final old = _sender;
     _sender = null;
@@ -250,6 +281,8 @@ class TransferModel extends ChangeNotifier {
   Timer? _debounce;
   FileSession? _session;
   bool get paired => _session != null;
+  bool get cancelling => _session?.cancelling == true;
+  bool get confirming => _session?.confirming == true;
   bool get canRetry =>
       stage == Stage.stopped && paired && sending && sources.isNotEmpty;
 
@@ -284,16 +317,17 @@ class TransferModel extends ChangeNotifier {
   bool sending = true;
   Stage stage = Stage.home;
   List<File> sources = const [];
+  PickProgress? _picker;
+  bool get choosingFiles => _picker != null;
+  bool get knownSize =>
+      stage != Stage.staging ||
+      (items.isNotEmpty && items.every((item) => item.knownSize));
+  FileSelection? _selectionFiles;
+  Future<Map<File, PreparedHash>>? _preparation;
   List<TransferItem> items = const [];
   Map<String, TransferItem> _byId = const {};
   Iterable<TransferItem> get selected => items.where((item) => item.selected);
-  bool receivedBefore(TransferItem item) {
-    final hash = item.contentHash;
-    return stage == Stage.review &&
-        !sending &&
-        hash != null &&
-        _session?.hasReceived(hash) == true;
-  }
+  List<TransferItem>? _accepting;
 
   List<File> get savedFiles =>
       items.map((item) => item.saved).nonNulls.toList();
@@ -310,7 +344,8 @@ class TransferModel extends ChangeNotifier {
   int size = 0, bytes = 0;
   double speed = 0;
   Uint8List? qr;
-  DateTime? get qrExpiresAt => qr == null ? null : _sender?.invite.expires;
+  DateTime? get qrExpiresAt =>
+      qr == null ? null : (_online ?? _sender?.invite)?.expires;
 
   /// Check the exact image the user tapped, including after a native dialog.
   Future<bool> canShareQr(Uint8List image) async {
@@ -321,11 +356,10 @@ class TransferModel extends ChangeNotifier {
         identical(image, qr) &&
         identical(host, _sender) &&
         _debounce?.isActive != true;
-    return host != null &&
-        current() &&
-        await host.checkInvitation() &&
-        current() &&
-        host.invite.expires.isAfter(clock());
+    if (!current() || (host != null && !await host.checkInvitation())) {
+      return false;
+    }
+    return current() && qrExpiresAt?.isAfter(clock()) == true;
   }
 
   LanSender? _sender;
@@ -342,7 +376,9 @@ class TransferModel extends ChangeNotifier {
   }
 
   void _clear() {
+    _accepting = null;
     sending = true;
+    _releaseSelection();
     sources = const [];
     items = const [];
     _byId = const {};
@@ -380,6 +416,7 @@ class TransferModel extends ChangeNotifier {
       unawaited(session.close());
       return;
     }
+    _dropRoom();
     _timer?.cancel();
     _stopDiscovery();
     _session = session;
@@ -387,12 +424,14 @@ class TransferModel extends ChangeNotifier {
     qr = null;
     _clear();
     pair = label;
+    session.onStatusChanged = () {
+      if (_session == session) notifyListeners();
+    };
     session.onOffer = (files) {
       if (_session != session) return;
       _clear();
       sending = false;
-      _showOffers(files);
-      _set(Stage.review);
+      _review(files);
     };
     session.onSelected = (files) {
       if (_session == session) _selection(files);
@@ -412,7 +451,9 @@ class TransferModel extends ChangeNotifier {
     };
     session.onResult = (result) {
       if (_session != session) return;
+      _preparation = null;
       if (result == Outcome.completed) {
+        _releaseSelection();
         note = sending
             ? 'The other device verified and saved ${selected.length == 1 ? "the file" : "${selected.length} files"}.'
             : 'Length and SHA-256 verified.';
@@ -421,14 +462,14 @@ class TransferModel extends ChangeNotifier {
         note = 'The offer expired after one minute. You’re still paired.';
         _set(Stage.stopped);
       } else if (result == Outcome.cancelled) {
-        note = sending
+        note = stage == Stage.transferring || stage == Stage.verifying
+            ? 'Transfer cancelled. You’re still paired.'
+            : sending
             ? 'You cancelled the offer.'
             : 'The sender cancelled the offer.';
         _set(Stage.stopped);
       } else {
-        note = sending
-            ? 'The other device declined the transfer.'
-            : 'Transfer declined.';
+        note = sending ? 'No files were accepted.' : 'Transfer declined.';
         _set(Stage.stopped);
       }
     };
@@ -469,9 +510,108 @@ class TransferModel extends ChangeNotifier {
     _attach(session, gen, label);
   }
 
-  Future<void> selectFiles(List<File> files) async {
+  void _releaseSelection() {
+    _picker?.cancel();
+    _picker = null;
+    final pending = _preparation;
+    _preparation = null;
+    final selection = _selectionFiles;
+    _selectionFiles = null;
+    // Let a cancelled background read close its handle before removing the
+    // picker's private folder. Windows rejects deletion of an open file.
+    if (selection != null) {
+      unawaited(
+        pending?.whenComplete(selection.release) ?? selection.release(),
+      );
+    }
+  }
+
+  Future<void> chooseFiles(PickFiles pick) async {
+    if (_picker != null || stage != Stage.paired) return;
+    final gen = _generation;
+    final session = _session;
+    late final PickProgress progress;
+    bool current() =>
+        gen == _generation &&
+        _session == session &&
+        _picker == progress &&
+        (stage == Stage.paired || stage == Stage.staging);
+    progress = PickProgress(
+      (files) {
+        if (!current()) return;
+        items = [
+          for (final doc in files)
+            TransferItem(doc.name, doc.size ?? 0, knownSize: doc.size != null),
+        ];
+        bytes = 0;
+        _updateSize();
+        _set(Stage.staging);
+      },
+      (count) {
+        if (!current() || stage != Stage.staging || count <= bytes) return;
+        bytes = count;
+        notifyListeners();
+      },
+    );
+    _picker = progress;
+    notifyListeners();
+    if (kDebugMode) {
+      debugPrint('UFT picker opened ${webRtc ? "WebRTC" : "LAN"}');
+    }
+    FileSelection? selection;
+    try {
+      selection = await pick(progress: progress);
+      if (!current()) {
+        if (kDebugMode) debugPrint('UFT picker discarded');
+        return;
+      }
+      if (selection.files.isEmpty) {
+        if (kDebugMode) debugPrint('UFT picker cancelled');
+        if (stage == Stage.staging) reset();
+        return;
+      }
+      await _selectFiles(selection.files, selection);
+      if (gen == _generation && _session == session && stage == Stage.ready) {
+        if (selection.staged.isEmpty) {
+          final files = sources;
+          // Publish the task before its first cancellation check. Withdrawing
+          // an offer invalidates this pass even if Send is retried immediately.
+          late final Future<Map<File, PreparedHash>> task;
+          task = Future.microtask(
+            () => prepareSelection(
+              files,
+              () =>
+                  !identical(_preparation, task) ||
+                  (stage != Stage.ready && stage != Stage.preparing),
+              (count) {
+                if (stage == Stage.preparing) _progress(Phase.preparing, count);
+              },
+            ),
+          );
+          _preparation = task;
+        }
+        if (kDebugMode) debugPrint('UFT picker ready');
+      }
+    } catch (_) {
+      if (!current()) return;
+      if (stage == Stage.staging) reset();
+      if (kDebugMode) debugPrint('UFT picker failed');
+      rethrow;
+    } finally {
+      if (_picker == progress) {
+        _picker = null;
+        if (stage == Stage.paired) notifyListeners();
+      }
+      if (_selectionFiles != selection) await selection?.release();
+    }
+  }
+
+  Future<void> selectFiles(List<File> files) => _selectFiles(files, null);
+
+  Future<void> _selectFiles(List<File> files, FileSelection? selection) async {
     if (files.isEmpty ||
-        stage != Stage.paired ||
+        (selection == null && _picker != null) ||
+        (stage != Stage.paired && stage != Stage.staging) ||
         (!paired && _sender?.claimed != true)) {
       return;
     }
@@ -483,21 +623,27 @@ class TransferModel extends ChangeNotifier {
       return;
     }
     final gen = _generation;
+    final initial = stage;
+    final picker = _picker;
+    bool current() =>
+        gen == _generation && stage == initial && _picker == picker;
     try {
       final picked = <TransferItem>[];
       for (final file in files) {
         final name = p.basename(file.path);
         if (!validName(name)) throw const FormatException();
         picked.add(TransferItem(name, await file.length()));
-        if (gen != _generation || stage != Stage.paired) return;
+        if (!current()) return;
       }
       sending = true;
+      bytes = 0;
+      _selectionFiles = selection;
       sources = List.unmodifiable(files);
       items = picked;
       _updateSize();
       _set(Stage.ready);
     } catch (e) {
-      if (gen == _generation && stage == Stage.paired) _selectionError(e);
+      if (current()) _selectionError(e);
     }
   }
 
@@ -516,12 +662,23 @@ class TransferModel extends ChangeNotifier {
     _updateSize();
   }
 
+  void _review(List<Offer> offers) {
+    note = '';
+    _showOffers(offers);
+    _set(Stage.review);
+  }
+
   void _updateSize() {
     size = selected.fold(0, (n, item) => n + item.size);
   }
 
   void choose(TransferItem item, bool value) {
-    if (sending || stage != Stage.review) return;
+    if (sending ||
+        stage != Stage.review ||
+        identical(_accepting, items) ||
+        !items.contains(item)) {
+      return;
+    }
     item.selected = value;
     _updateSize();
     notifyListeners();
@@ -529,6 +686,7 @@ class TransferModel extends ChangeNotifier {
 
   void fail(Object error, {String? message}) {
     _generation++;
+    _dropRoom();
     unawaited(_session?.close());
     _session = null;
     unawaited(_sender?.cancel());
@@ -564,6 +722,7 @@ class TransferModel extends ChangeNotifier {
   Future<void> refresh() async {
     if (!_advertising) return;
     _stopDiscovery();
+    _dropRoom();
     final gen = ++_generation;
     _timer?.cancel();
     final old = _sender;
@@ -591,6 +750,7 @@ class TransferModel extends ChangeNotifier {
                   _incoming(gen, local, remote, platform, code, name),
         onPaired: () {
           if (gen != _generation) return;
+          _dropRoom();
           _timer?.cancel();
           _stopDiscovery();
           qr = null;
@@ -621,6 +781,7 @@ class TransferModel extends ChangeNotifier {
         qr = png;
         _updateDiscovery();
         notifyListeners();
+        if (openRoom != null) unawaited(_advertiseInternet(gen, host, png));
       }
       final result = await host.done;
       if (gen != _generation) return;
@@ -636,7 +797,7 @@ class TransferModel extends ChangeNotifier {
           : '${selected.length} files';
       note = switch (result) {
         Outcome.completed => 'The receiver verified and saved $noun.',
-        Outcome.declined => 'The receiver declined the transfer.',
+        Outcome.declined => 'No files were accepted.',
         Outcome.cancelled => 'The receiver cancelled the transfer.',
         _ => 'The session ended without a confirmed save. Try again.',
       };
@@ -659,9 +820,112 @@ class TransferModel extends ChangeNotifier {
           ? hotspot
           : 'Couldn’t prepare a QR code. Retrying automatically.';
       notifyListeners();
+      if (openRoom != null) {
+        unawaited(_advertiseInternet(gen, null, null));
+        return;
+      }
       _timer = Timer(const Duration(seconds: 3), () {
         if (gen == _generation) unawaited(refresh());
       });
+    }
+  }
+
+  // LAN publishes independently. An online room upgrades that same QR,
+  // preserving the LAN capability and its original expiry.
+  Future<void> _advertiseInternet(
+    int gen,
+    LanSender? lan,
+    Uint8List? localQr,
+  ) async {
+    bool available() =>
+        gen == _generation && _advertising && identical(lan, _sender);
+    if (!available()) return;
+    final start = clock();
+    PairingRoom? room;
+    try {
+      room = await openRoom!(null);
+      if (!available()) {
+        await room.close();
+        return;
+      }
+      _room = room;
+      final invite =
+          (lan?.invite ??
+                  Invitation.issue(
+                    [],
+                    [],
+                    start,
+                    session: true,
+                    deviceName: deviceName,
+                  ))
+              .withRoom(room.ticket);
+      final image = await compute(renderCode, invite.encode());
+      if (lan != null && !await lan.checkInvitation()) return;
+      if (!available()) return;
+      _online = invite;
+      qr = image;
+      pair = invite.id.substring(0, 6);
+      note = '';
+      notifyListeners();
+      if (lan == null) {
+        _timer = Timer.periodic(const Duration(seconds: 3), (_) async {
+          if (!available()) return;
+          var local = false;
+          try {
+            local = (await addresses()).isNotEmpty;
+          } on Exception {
+            // Continue serving a working internet invitation.
+          }
+          if (available() && (local || !invite.expires.isAfter(clock()))) {
+            unawaited(refresh());
+          }
+        });
+      }
+      await room.waitForJoin();
+      if (!available() ||
+          comparison != null ||
+          !invite.expires.isAfter(clock())) {
+        throw Expired();
+      }
+      // Claim the invitation synchronously before awaiting listener shutdown.
+      final attempt = ++_generation;
+      _timer?.cancel();
+      _stopDiscovery();
+      _sender = null;
+      _online = null;
+      qr = null;
+      _set(Stage.connecting);
+      try {
+        await lan?.cancel();
+        if (attempt != _generation) return;
+        final session = await room.connect(invite, deviceName);
+        _attach(session, attempt, invite.id.substring(0, 6));
+      } catch (error) {
+        if (attempt == _generation) fail(error);
+      }
+    } catch (_) {
+      if (!available()) return;
+      _timer?.cancel();
+      _dropRoom();
+      qr = localQr;
+      if (lan == null) {
+        note = hotspot;
+        pair = '';
+      }
+      notifyListeners();
+      // A dropped signaling socket never retires a usable LAN listener.
+      final expired = clock().difference(start) >= Invitation.lifetime;
+      _retryRoom = Timer(
+        expired ? Duration.zero : Duration(seconds: lan == null ? 3 : 15),
+        () {
+          if (!available()) return;
+          if (lan == null) {
+            unawaited(refresh());
+          } else {
+            unawaited(_advertiseInternet(gen, lan, localQr));
+          }
+        },
+      );
     }
   }
 
@@ -675,23 +939,38 @@ class TransferModel extends ChangeNotifier {
     final gen = _generation;
     note = '';
     bytes = 0;
-    _set(Stage.preparing);
+    // Android already hashed the private files as it copied them. Keep the
+    // review visible during the final stat checks. A changed file reports
+    // real preparation progress if it needs to be hashed again.
+    _set(
+      _selectionFiles?.staged.isNotEmpty == true
+          ? Stage.offering
+          : Stage.preparing,
+    );
+    final preparation = _preparation;
     try {
+      final PreparedFiles staged =
+          preparation ??
+          _selectionFiles?.staged ??
+          const <File, PreparedHash>{};
       if (session != null) {
-        await session.offer(sources);
+        await session.offer(sources, staged: staged);
         return;
       }
-      await host!.shareFiles(sources);
+      await host!.shareFiles(sources, staged: staged);
       if (gen != _generation) return;
       _showOffers(host.offers);
       _set(Stage.review);
     } catch (e) {
       if (gen != _generation) return;
-      if (session != null && stage == Stage.preparing) {
+      if (session != null &&
+          (stage == Stage.preparing || stage == Stage.offering)) {
         _selectionError(e);
       } else {
         fail(e);
       }
+    } finally {
+      if (identical(_preparation, preparation)) _preparation = null;
     }
   }
 
@@ -699,6 +978,7 @@ class TransferModel extends ChangeNotifier {
     if (!_advertising) return;
     _stopDiscovery();
     final gen = ++_generation;
+    _dropRoom();
     sending = false;
     _timer?.cancel();
     qr = null;
@@ -711,7 +991,27 @@ class TransferModel extends ChangeNotifier {
       final invite = Invitation.parse(code, clock());
       final peer = _receiver = LanReceiver();
       if (invite.session) {
-        final session = await peer.pair(invite, deviceName: deviceName);
+        FileSession session;
+        try {
+          if (invite.endpoints.isEmpty ||
+              (invite.room != null && (await addresses()).isEmpty)) {
+            throw Unreachable();
+          }
+          if (gen != _generation) return;
+          session = await peer.pair(invite, deviceName: deviceName);
+        } on Unreachable {
+          final ticket = invite.room;
+          if (ticket == null || openRoom == null) rethrow;
+          if (gen != _generation) return;
+          if (!invite.expires.isAfter(clock())) throw Expired();
+          final room = await openRoom!(ticket);
+          if (gen != _generation) {
+            await room.close();
+            return;
+          }
+          _room = room;
+          session = await room.connect(invite, deviceName);
+        }
         _attach(session, gen, invite.id.substring(0, 6));
         return;
       }
@@ -727,9 +1027,8 @@ class TransferModel extends ChangeNotifier {
         await peer.cancel();
         return;
       }
-      _showOffers(offers);
       pair = invite.id.substring(0, 6);
-      _set(Stage.review);
+      _review(offers);
       // Older peers use a single-use connection and periodic status checks.
       const poll = Duration(seconds: 4);
       _timer = Timer.periodic(poll, (timer) async {
@@ -762,20 +1061,28 @@ class TransferModel extends ChangeNotifier {
   }
 
   Future<void> accept(Directory folder) async {
-    if (stage != Stage.review || sending || selected.isEmpty) return;
-    _timer?.cancel();
+    if (stage != Stage.review ||
+        sending ||
+        selected.isEmpty ||
+        _accepting == items) {
+      return;
+    }
+    final batch = _accepting = items;
     final gen = _generation;
-    _progress(Phase.transferring, 0);
     try {
+      _timer?.cancel();
       if (_session != null) {
         await _session!.accept(
           folder,
           selected.map((item) => item.id!).toSet(),
+          publish: publish,
         );
         return;
       }
+      _progress(Phase.transferring, 0);
       await _receiver!.acceptFiles(
         folder,
+        publish: publish,
         selected: selected.map((item) => item.id!).toSet(),
         onFileProgress: (id, count) {
           if (gen == _generation) _byId[id]?.bytes = count;
@@ -806,10 +1113,16 @@ class TransferModel extends ChangeNotifier {
       } else {
         fail(e);
       }
+    } finally {
+      if (identical(_accepting, batch)) _accepting = null;
     }
   }
 
   Future<void> stop({bool decline = false}) async {
+    if (stage == Stage.staging) {
+      reset();
+      return;
+    }
     if (comparison != null && stage == Stage.connecting) {
       final peer = _receiver;
       _receiver = null;
@@ -820,7 +1133,9 @@ class TransferModel extends ChangeNotifier {
     }
     final session = _session;
     if (session != null &&
-        (stage == Stage.review || stage == Stage.preparing)) {
+        (stage == Stage.review ||
+            stage == Stage.preparing ||
+            stage == Stage.offering)) {
       try {
         if (decline && session.incoming) {
           await session.decline();
@@ -834,6 +1149,12 @@ class TransferModel extends ChangeNotifier {
     }
     if (session != null && stage == Stage.ready) {
       reset();
+      return;
+    }
+    if (session != null &&
+        session.supportsBatchCancel &&
+        (stage == Stage.transferring || stage == Stage.verifying)) {
+      await session.cancelTransfer();
       return;
     }
     if (stage == Stage.home ||
@@ -878,6 +1199,8 @@ class TransferModel extends ChangeNotifier {
   @override
   void dispose() {
     _generation++;
+    _releaseSelection();
+    _dropRoom();
     discovery?.onChanged = null;
     _stopDiscovery();
     _debounce?.cancel();

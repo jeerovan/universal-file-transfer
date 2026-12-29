@@ -4,13 +4,13 @@ Run commands from this directory. Install Flutter, run `flutter pub get`, then `
 
 ## Transfer files
 
-1. Join the same private network or connect one device to the other’s hotspot. Allow local network access on the trusted network. Keep both apps open.
+1. For offline transfers, join the same private network or connect one device to the other’s hotspot. Allow local network access on the trusted network. For transfers across networks, use [internet-enabled builds](#internet-pairing-in-development) on both devices. Keep both apps open.
 2. Pair by scanning the other screen with **Scan QR** on a phone, or use **Scan QR from file** on any device to open a PNG or JPEG. You can also select a device under **Nearby devices** on a desktop. For nearby requests, compare the codes and tap **Allow** on the other device if they match. Decline unexpected requests.
-3. Check the paired label on both devices. On either device, press **Choose files**, pick one or more files and press **Send file** or **Send files**. The app reads each source once to prepare its SHA-256 digest.
-4. The other device reviews file names and sizes, unchecks any files to skip, then accepts or declines. Each transfer uses a fresh folder. Desktop recipients choose its parent. Mobile devices save files in the app’s private storage.
-5. While preparing or waiting for approval, the sender can press **Cancel** and then **Try again** to send the same selection for fresh approval. A decline or one-minute review timeout also leaves both devices paired. The receiver can press **Done** or review the next offer as it arrives. Update both apps to use this behavior.
+3. Wait for **Device paired** on both screens. Check the other device’s name when shown. On either device, press **Choose files** and pick one or more files. Android shows the selection and progress while copying and calculating SHA-256 in one pass. You can cancel here to discard the selection and stay paired. Other platforms start preparing while you review your selection. Press **Send file** or **Send files** to request approval. Nothing is offered until you press Send.
+4. Review the incoming names and sizes, uncheck any files you don’t want, then tap **Accept** or **Decline**. The app uses the default location automatically. Only an operating system permission request may require another tap.
+5. After pressing Send, the sender can press **Cancel** and then **Try again** to request fresh approval for the same selection. A decline or one-minute review timeout also leaves both devices paired. The receiver can press **Done** or review the next offer as it arrives. Update both apps to use this behavior.
 6. Wait for the receiver to verify each file and for the sender’s confirmation. Tap a saved file on the receipt to open it. If a name was already in use, the row shows the saved copy’s actual name. If the file is missing or no viewer is available, you can dismiss the message and try again. Desktops also offer **Show in folder**. For safety, the desktop app opens only recognized document, media and archive formats.
-7. Press **Done** to send another batch in either direction. **Disconnect** ends pairing. Cancelling after transfer starts closes the session and removes incomplete files. When the connection ends, the pairing screen returns automatically with a fresh QR. You can tap verified files from an interrupted batch there until you start another pairing attempt. The files remain on disk. A completed transfer keeps its receipt.
+7. Either device can press **Cancel** during transfer. Both stay paired on current versions of the app. Verified files remain available and unfinished files are removed. **Try again** asks for fresh approval and starts the selection over. Press **Done** to send a new batch in either direction. **Disconnect** ends pairing. An older peer may disconnect on cancellation. When the connection ends, the pairing screen returns automatically with a fresh QR. You can tap verified files from an interrupted batch there until you start another pairing attempt. The files remain on disk. A completed transfer keeps its receipt.
 
 The session shares three HTTPS data connections across all selected files. Files at or below 50 MB (50,000,000 bytes) use one request each. Larger files use three ranges. Offers may include up to 1,000 files. With an older app, the device showing the QR sends and the scanner receives. Update both apps to switch roles within a session.
 
@@ -18,9 +18,31 @@ The session shares three HTTPS data connections across all selected files. Files
 
 **Share QR** opens the system share sheet with the current PNG. Linux opens a save dialog so you can send the saved image yourself. Only share it privately with the device you intend to pair. Anyone with the image and access to the network can attempt to pair until the invitation is used, replaced or expires. Sharing leaves the countdown unchanged. If the code changes, send the new image. **Scan QR from file** accepts a PNG or JPEG up to 12 MiB and 16 megapixels.
 
-Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address, **Turn on a Wi-Fi hotspot** replaces the QR. Join the hotspot from the other device or connect both to the same Wi-Fi. The code appears automatically. This build does not yet support pairing over mobile data alone.
+Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address or a live internet invitation the app suggests a hotspot. Join it from the other device or connect both to the same Wi-Fi. The code appears automatically.
+
+### Internet pairing in development
+
+Debug builds use the [separate native development Worker](../signaling/README.md). A network connection can create a short-lived signaling room while the pairing screen is open. For a LAN-only build pass `--dart-define=UFT_SIGNALING=`. Release builds default to LAN only. For an internet test in release mode, pass the same trusted `--dart-define=UFT_SIGNALING=wss://…` on both devices.
+
+Wait for **Local network or internet** or **Internet** before sharing a QR across networks. Treat the image as a one-time password and send it privately. **Local network** works while offline or while the room is being created. Use **Scan QR** on a phone or **Scan QR from file** on either platform. Both devices must use compatible native builds. The website retains its own pairing format.
+
+Pinned HTTPS is tried first when available. After pairing, the transfer heading shows the direction and the line below shows the other device’s name when available. Both peers can offer files. The recipient has one minute to approve the selection. File names, contents and receipts stay between devices. The signaling service handles network addresses during negotiation. If direct connectivity is blocked, use a shared hotspot and scan a fresh QR.
+
+After approval the apps automatically try Zstandard on suitable WebRTC transfers. Already compressed photos, videos and archives typically travel unchanged. Progress and speed describe the original file bytes, so a highly compressible file can show a speed above your network rate.
 
 Unused QR codes refresh on network changes or after five minutes. Wi-Fi discovery uses the private IPv4 subnet and shows each app’s name and platform. Older peers may show a temporary identifier. Open the pairing screen on both devices. Allow UDP port 48632 and the app’s HTTPS listener on trusted networks. Wired and cellular-only connections do not enable discovery. If announcements are blocked, scan the QR with a phone. If guest Wi-Fi or a firewall isolates the devices, join a shared hotspot and try again.
+
+### Android receive checks
+
+Use a disposable test device. From `app/`, run `dart tool/prepare_android_check.dart` and build in the generated directory with `flutter build apk --debug --dart-define=UFT_SIGNALING= --target=tool/android_receive_check.dart`. Check the APK, its activity and provider authorities all use `com.jeerovan.uft.locatecheck` before installing. Run only that APK and remove only the verified test package afterward. Do not run Flutter’s integration test command against a phone with a regular installation. On a cold build Flutter can infer the cleanup package from the Gradle namespace before the APK exists and uninstall the wrong app.
+
+### Android selection and diagnostics
+
+Android copies selected documents into temporary app storage using a 64 KiB buffer. Leave enough free space for the selected batch. Each item has its own directory, so repeated names remain independent. No files are offered until you tap **Send**. Cancelling a selection or finishing a transfer releases the private copies. When **Try again** is available, the app retains them until retry or reset. Android QR import uses the same picker and limits the image to 12 MiB.
+
+Debug builds record picker events in the developer console only. To see them with an authorized test phone, use `adb logcat -v brief flutter:I "*:S" | Select-String 'UFT picker'` in PowerShell. The markers identify the active transport and selection outcome. They omit names, paths, document URIs, file contents and pairing credentials. Capture just these markers when diagnosing a failure.
+
+Run `flutter test test/android_selection_test.dart test/selection_test.dart test/selection_cache_test.dart test/content_review_test.dart` from `app/` for early previews, hash reuse, cancellation, delayed results, temporary storage failures and retry. In `app/android/`, run `.\gradlew.bat :app:testDebugUnitTest --tests "*DocumentCopyTest"` for native streaming and validation. The optional Android sender check in `integration_test/internet_android_test.dart` requires a prepared, authorized device and synthetic fixtures. See [the signaling test guide](../signaling/README.md).
 
 ## Device names
 
@@ -30,9 +52,19 @@ The app saves the name locally. Renaming generates a fresh invitation. A previou
 
 ## Sending the same file again
 
-**Received earlier this session** means the offered SHA-256 matches a file this device verified and saved during the current pairing. A renamed copy can match. Different contents under the same name do not match. You can accept each copy separately. The app saves a fresh copy and keeps your earlier files.
+Each acceptance downloads the selected files, even if they were received before. The app does not search existing folders for matching contents. It checks the length and SHA-256 of each download before replacing the previous file. An interrupted or damaged download leaves the previous file intact.
 
-The app remembers up to 1,000 distinct verified hashes in memory per pairing. Disconnecting clears them.
+**Where files go**
+
+| Platform | Documents and other files | Photos and videos |
+| --- | --- | --- |
+| Android | My Files → Downloads | Gallery, in Pictures or Movies |
+| iOS | Files → On My iPhone or iPad → Universal File Transfer | Photos |
+| Windows, macOS and Linux | System Downloads folder | System Downloads folder |
+
+Look under each file on the receipt for its location. If the mobile gallery cannot accept a photo or video, look in the document location for that platform. The app requests permission to add to Photos on iOS. Android 10 and earlier may ask for storage permission. On desktop, use **Show in folder** to open the exact destination, including redirected Downloads folders.
+
+The new location applies to new transfers. Files already in the app’s private Android storage or in older `Transfer-*` folders are not moved. Updating in place preserves private data. Uninstalling the app can delete it. A verified file replaces a writable file of the same name. Photos manages its own library entries. If two files in a batch have the same name, the first uses that name and the others get available numbered names. A directory or link at the requested path blocks the save.
 
 ## If a transfer stops
 
@@ -65,7 +97,7 @@ The two-process checks pipe a QR PNG to a child process, write 8 MiB and compare
 
 The desktop integration test checks which saved rows can be opened and verifies the missing-file dialog. Set the test process environment variable `UFT_OPEN_CHECK=1` to also launch the system text viewer with a generated file. On Linux use `-d linux` with a graphical session and an associated text viewer.
 
-With the same flag, the Android Wi-Fi test below sends a generated PNG to the test phone. It checks the receipt, taps the saved row, looks for the Android viewer or chooser and returns to the paired session. This leaves one small image in the app’s private storage. Use an idle, unlocked test device.
+With the same flag, the Android Wi-Fi test below sends a generated PNG to the test phone. It checks the receipt, taps the saved row, looks for the Android viewer or chooser and returns to the paired session. Use an idle, unlocked test device. After the check, remove the generated `UFT-viewer-*.png` shown on the receipt from Gallery or Downloads.
 
 ### Wi-Fi integration tests
 

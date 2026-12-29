@@ -49,18 +49,70 @@ void main() {
       final peer = LanReceiver();
       await peer.connect(host.invite);
       final progress = <int>[];
+      final folder = await root.createTemp('downloads-');
+      final previous = await File(p.join(folder.path, 'notes.txt'))
+          .writeAsString('prior');
       final saved = await peer.accept(
-        root,
+        folder,
         onProgress: (bytes) => progress.add(bytes),
       );
       expect(await host.done, Outcome.completed);
       expect(progress.last, 3);
       expect(await saved.readAsBytes(), [97, 98, 99]);
       expect(saved.path, isNot(source.path));
+      expect(saved.path, previous.path);
+      expect(await previous.readAsString(), 'abc');
+      expect(await folder.list().length, 1);
       expect(p.basename(saved.path), 'notes.txt');
       expect(await source.readAsString(), 'abc');
     },
   );
+  test('a protected download keeps its bytes and the verified copy gets a free number', () async {
+    final folder = await root.createTemp('protected-');
+    final previous = await File(p.join(folder.path, 'notes.txt'))
+        .writeAsString('keep');
+    final suffix = await File(p.join(folder.path, 'notes (2).txt'))
+        .writeAsString('other');
+    final peer = LanReceiver();
+    await peer.connect(host.invite);
+    final saved = await peer.acceptFiles(
+      folder,
+      publish: (part, dest, replace, stopped) {
+        if (dest.path == previous.path) {
+          throw PathAccessException(
+            dest.path,
+            const OSError('Access denied', 13),
+          );
+        }
+        return commitFile(part, dest, replace, stopped);
+      },
+    );
+    expect(saved.single.path, p.join(folder.path, 'notes (3).txt'));
+    expect(await saved.single.readAsString(), 'abc');
+    expect(await previous.readAsString(), 'keep');
+    expect(await suffix.readAsString(), 'other');
+    expect(await host.done, Outcome.completed);
+  });
+  test(
+    'a directory target survives a refused overwrite without a success receipt',
+    () async {
+      final folder = await root.createTemp('downloads-');
+      final existing = await Directory(p.join(folder.path, 'notes.txt'))
+          .create();
+      final child = await File(p.join(existing.path, 'keep'))
+          .writeAsString('old');
+      final peer = LanReceiver();
+      await peer.connect(host.invite);
+      await expectLater(
+        peer.accept(folder),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await host.done, Outcome.failed);
+      expect(await child.readAsString(), 'old');
+      expect(await folder.list().length, 1);
+    },
+  );
+
   test(
     'receiver cancellation after first bytes cleans up and stops the sender',
     () async {
@@ -69,10 +121,13 @@ void main() {
       host = await LanSender.start(source, addresses: loopback);
       final peer = LanReceiver();
       await peer.connect(host.invite);
+      final downloads = await root.createTemp('downloads-');
+      final old = await File(p.join(downloads.path, 'notes.txt'))
+          .writeAsString('keep');
       Future<void>? request;
       await expectLater(
         peer.accept(
-          root,
+          downloads,
           onProgress: (_) {
             request ??= peer.cancel();
           },
@@ -81,7 +136,8 @@ void main() {
       );
       await request;
       expect(await host.done, Outcome.cancelled);
-      expect(await root.list().length, 1);
+      expect(await old.readAsString(), 'keep');
+      expect(await downloads.list().length, 1);
     },
   );
   test('overlapping LAN: wrong TLS peer learns no capability, reachable peer pairs', () async {
@@ -106,10 +162,14 @@ void main() {
     () async {
       final peer = LanReceiver();
       await peer.connect(host.invite);
+      final downloads = await root.createTemp('downloads-');
+      final old = await File(p.join(downloads.path, 'notes.txt'))
+          .writeAsString('keep');
       await source.writeAsString('abd');
-      await expectLater(peer.accept(root), throwsA(isA<Damaged>()));
+      await expectLater(peer.accept(downloads), throwsA(isA<Damaged>()));
       expect(await host.done, Outcome.failed);
-      expect(await root.list().length, 1);
+      expect(await old.readAsString(), 'keep');
+      expect(await downloads.list().length, 1);
     },
   );
   test('sender cancellation during streaming never confirms success', () async {

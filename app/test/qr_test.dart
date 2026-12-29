@@ -40,6 +40,28 @@ void main() {
       expect(readCode(renderCode(sample)) == sample, isTrue);
     },
   );
+  test('internet QR imports after a degenerate detector transform', () {
+    for (final seed in [79, 83, 103]) {
+      final r = Random(seed);
+      String field(int n) =>
+          base64UrlEncode(List.generate(n, (_) => r.nextInt(256)));
+      final sample = jsonEncode({
+        'v': 'uft/1',
+        'rtc': ['r' * 22, 't' * 32],
+        'session': 1,
+        'id': field(16),
+        'token': field(32),
+        'pin': '',
+        'exp': 1798438495123,
+        'hosts': <Object>[],
+      });
+      expect(
+        readCode(renderCode(sample)) == sample,
+        isTrue,
+        reason: 'seed $seed',
+      );
+    }
+  });
   test('desktop display QR decodes after conversion to a phone image', () {
     const sample = 'Local transfer test fixture';
     final frame = img.decodePng(renderCode(sample))!;

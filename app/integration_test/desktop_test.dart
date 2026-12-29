@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart'
     show CircularProgressIndicator, ListTile;
 import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:universal_file_transfer/discovery.dart';
 import 'package:universal_file_transfer/invitation.dart';
 import 'package:universal_file_transfer/lan.dart';
@@ -24,7 +25,6 @@ class _Picker extends FileSelectorPlatform {
   String get source => p.join(folder.path, 'original.txt');
   String get extra => p.join(folder.path, 'second.txt');
   List<String> others = [];
-  Completer<String?>? folderDialog;
   XFile? image;
 
   @override
@@ -40,11 +40,25 @@ class _Picker extends FileSelectorPlatform {
     String? initialDirectory,
     String? confirmButtonText,
   }) async => [XFile(source), for (final path in others) XFile(path)];
+}
+
+// No writes to the user's real Downloads, including on a redirected desktop.
+class _Downloads extends PathProviderPlatform {
+  _Downloads(this.folder, this.platform);
+  final Directory folder;
+  final PathProviderPlatform platform;
+  Completer<String?>? pending;
 
   @override
-  Future<String?> getDirectoryPathWithOptions(
-    FileDialogOptions options,
-  ) async => folderDialog == null ? folder.path : await folderDialog!.future;
+  Future<String?> getApplicationSupportPath() =>
+      platform.getApplicationSupportPath();
+
+  @override
+  Future<String?> getTemporaryPath() => platform.getTemporaryPath();
+
+  @override
+  Future<String?> getDownloadsPath() async =>
+      pending == null ? p.join(folder.path, 'inbox') : await pending!.future;
 }
 
 void main() {
@@ -55,8 +69,11 @@ void main() {
       final root = await Directory.systemTemp.createTemp('uft-desktop-');
       final picker = _Picker(root);
       final old = FileSelectorPlatform.instance;
+      final downloads = _Downloads(root, PathProviderPlatform.instance);
+      PathProviderPlatform.instance = downloads;
       FileSelectorPlatform.instance = picker;
       addTearDown(() async {
+        PathProviderPlatform.instance = downloads.platform;
         FileSelectorPlatform.instance = old;
         await root.delete(recursive: true);
       });
@@ -189,8 +206,8 @@ void main() {
         'batch review',
       );
       expect(find.text('14 B'), findsOneWidget);
-      picker.folderDialog = Completer<String?>();
-      await button('Accept and choose folder');
+      downloads.pending = Completer<String?>();
+      await button('Accept');
       await scanner.withdraw();
       await waitFor(() => model.stage == Stage.stopped, 'sender withdrew');
       expect(model.paired, isTrue);
@@ -199,13 +216,13 @@ void main() {
       expect(find.text('Pair again'), findsNothing);
       await scanner.offer([file, extra]);
       await waitFor(() => model.stage == Stage.review, 'new review');
-      picker.folderDialog!.complete(root.path);
-      picker.folderDialog = null;
+      downloads.pending!.complete(root.path);
+      downloads.pending = null;
       await tester.pump(const Duration(milliseconds: 400));
       expect(
         model.stage,
         Stage.review,
-        reason: 'Choosing a folder cannot approve a replacement offer',
+        reason: 'Resolving Downloads cannot approve a replacement offer',
       );
       expect(scanner.bytes, 0);
       expect(model.pair, label);
@@ -214,7 +231,7 @@ void main() {
       expect(model.selected, isEmpty);
       await button('original.txt');
       expect(model.size, await file.length());
-      await button('Accept and choose folder');
+      await button('Accept');
       await waitFor(() => model.stage == Stage.complete, 'selected file saved');
       expect(
         await model.savedFiles.single.readAsString(),
@@ -222,6 +239,11 @@ void main() {
       );
       expect(await model.savedFiles.single.parent.list().length, 1);
       final original = model.savedFiles.single;
+      expect(original.path, p.join(root.path, 'inbox', 'original.txt'));
+      expect(
+        await File(p.join(root.path, 'inbox', 'second.txt')).exists(),
+        isFalse,
+      );
       await tester.pump();
       ListTile row(String name) => tester.widget<ListTile>(
         find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
@@ -233,15 +255,33 @@ void main() {
       final renamed = await file.copy(p.join(root.path, 'renamed.txt'));
       await scanner.offer([renamed]);
       await waitFor(() => model.stage == Stage.review, 'renamed copy');
-      expect(find.text('Received earlier this session'), findsOneWidget);
+      await tester.pump();
+      expect(find.text('Already on this device'), findsNothing);
+      expect(find.text('Accept'), findsOneWidget);
       expect(find.textContaining(scanner.files.single.hash), findsNothing);
       expect(scanner.bytes, 0);
-      await button('Accept and choose folder');
+      await button('Accept');
+      await waitFor(() => model.stage == Stage.complete, 'renamed copy saved');
+      final renamedCopy = model.savedFiles.single;
+      expect(renamedCopy.path, p.join(root.path, 'inbox', 'renamed.txt'));
+      expect(await renamedCopy.readAsString(), 'Local file fixture');
+      expect(await original.readAsString(), 'Local file fixture');
+      await button('Done');
+      await waitFor(
+        () => model.stage == Stage.paired && scanner.files.isEmpty,
+        'ready for another transfer',
+      );
+      await renamed.writeAsString('A new version');
+      await scanner.offer([renamed]);
+      await waitFor(() => model.stage == Stage.review, 'different bytes');
+      await button('Accept');
       await waitFor(() => model.stage == Stage.complete, 'verified copy');
+      expect(model.savedFiles.single.path, renamedCopy.path);
+      expect(await renamedCopy.readAsString(), 'A new version');
       expect(p.basename(model.savedFiles.single.path), 'renamed.txt');
       expect(
         await model.savedFiles.single.readAsBytes(),
-        await file.readAsBytes(),
+        await renamed.readAsBytes(),
       );
       await tester.pump();
       expect(row('renamed.txt').onTap, isNotNull);
@@ -273,14 +313,16 @@ void main() {
       expect(await changed.length(), await file.length());
       await scanner.offer([changed]);
       await waitFor(() => model.stage == Stage.review, 'changed contents');
-      expect(find.text('Received earlier this session'), findsNothing);
-      await button('Accept and choose folder');
+      expect(find.text('Already on this device'), findsNothing);
+      await button('Accept');
       await waitFor(() => model.stage == Stage.complete, 'changed file saved');
       expect(
         await model.savedFiles.single.readAsString(),
         'Other file fixture',
       );
-      expect(await original.readAsString(), 'Local file fixture');
+      expect(model.savedFiles.single.path, original.path);
+      expect(await original.readAsString(), 'Other file fixture');
+      expect(await file.readAsString(), 'Local file fixture');
       await button('Done');
       await button('Disconnect');
       await waitFor(() => model.qr != null, 'new QR after disconnect');
@@ -289,6 +331,16 @@ void main() {
       final second = await LanReceiver().pair(fresh);
       addTearDown(second.close);
       await waitFor(() => model.stage == Stage.paired, 'paired again');
+      await second.offer([file, extra]);
+      await waitFor(
+        () => model.stage == Stage.review,
+        'prior receipt across pairings',
+      );
+      expect(model.selected.map((f) => f.name), ['original.txt', 'second.txt']);
+      expect(find.text('Already on this device'), findsNothing);
+      expect(second.bytes, 0);
+      await button('Decline');
+      await button('Done');
       await button('Choose files');
       await button('Send file');
       await waitFor(() => second.incoming, 'new offer');
@@ -404,14 +456,16 @@ void main() {
       await button('Done');
       await button('Disconnect');
       await waitFor(() => model.qr != null, 'ready for legacy sender');
-      final legacy = await LanSender.start(file);
+      final legacyFile = await File(p.join(root.path, 'legacy.txt'))
+          .writeAsString('Legacy file fixture');
+      final legacy = await LanSender.start(legacyFile);
       addTearDown(legacy.cancel);
       await model.receive(readCode(renderCode(legacy.invite.encode())));
       await waitFor(
         () => find.text('Accept this file?').evaluate().isNotEmpty,
         'legacy review',
       );
-      await button('Accept and choose folder');
+      await button('Accept');
       await waitFor(
         () => model.stage == Stage.complete,
         'legacy verified save',
@@ -422,7 +476,7 @@ void main() {
       );
       expect(
         await model.savedFiles.single.readAsString(),
-        'Local file fixture',
+        'Legacy file fixture',
       );
       debugPrint(
         'Desktop batch sent both files and saved only the accepted file',
@@ -589,7 +643,7 @@ Future<void> _betweenDevices(
       model.choose(model.items.last, false);
       expect(model.size, lengths.take(5).reduce((a, b) => a + b));
       expect(await root.list().where((f) => f is Directory).length, 0);
-      await button('Accept and choose folder');
+      await button('Accept');
     }
     await waitFor(
       () => model.stage == Stage.complete || model.stage == Stage.stopped,

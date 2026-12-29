@@ -127,41 +127,42 @@ void main() {
     },
   );
 
-  test(
-    'local active Cancel cleans staging and ignores late callbacks on home',
-    () async {
-      await model.attachChannel(session, 'session');
-      final toPeer = StreamController<Object>();
-      final peer = FileSession.dataChannel(
-        initiator: true,
-        messages: toPeer.stream,
-        send: (frame) async => inbound.add(frame),
-        disconnect: () async {},
-      );
-      addTearDown(() async {
-        await peer.close();
-        await toPeer.close();
-      });
-      await peer.offer([file]);
-      await until(() => model.stage == Stage.review);
-      // The fixture holds back the response so no bytes race the cancellation.
-      await model.accept(dir);
-      expect(model.stage, Stage.transferring);
-      final stopping = model.stop();
-      expect(model.paired, isFalse);
-      await stopping;
-      await session.closed.timeout(const Duration(seconds: 3));
-      session.report?.call(Phase.transferring, 1);
-      session.onDisconnect?.call(Cancelled());
-      await expectHome();
-      expect(
-        (await dir.list(recursive: true).where((f) => f is File).toList())
-            .length,
-        1,
-      );
-      expect(await file.readAsString(), 'hello');
-    },
-  );
+  test('Cancel with an older peer cleans staging and ignores late callbacks on home', () async {
+    await model.attachChannel(session, 'session');
+    final toPeer = StreamController<Object>();
+    final peer = FileSession.dataChannel(
+      initiator: true,
+      messages: toPeer.stream,
+      send: (frame) async {
+        // Simulate a peer from before per-batch cancellation.
+        final offer = jsonDecode(frame as String) as Map<String, dynamic>;
+        inbound.add(jsonEncode(offer..remove('batchCancel')));
+      },
+      disconnect: () async {},
+    );
+    addTearDown(() async {
+      await peer.close();
+      await toPeer.close();
+    });
+    await peer.offer([file]);
+    await until(() => model.stage == Stage.review);
+    // The fixture holds back the response so no bytes race the cancellation.
+    final dest = await dir.createTemp('receive-');
+    await model.accept(dest);
+    expect(model.stage, Stage.transferring);
+    final stopping = model.stop();
+    expect(model.paired, isFalse);
+    await stopping;
+    await session.closed.timeout(const Duration(seconds: 3));
+    session.report?.call(Phase.transferring, 1);
+    session.onDisconnect?.call(Cancelled());
+    await expectHome();
+    expect(
+      (await dir.list(recursive: true).where((f) => f is File).toList()).length,
+      1,
+    );
+    expect(await file.readAsString(), 'hello');
+  });
 
   test('an invalid scan returns home with the reason and a new QR', () async {
     await model.receive('not a transfer code');
@@ -171,7 +172,7 @@ void main() {
   });
 
   test(
-    'partial cancellation keeps only verified files until the next pair',
+    'a disconnection keeps only verified files until the next pair',
     () async {
       await model.attachChannel(session, 'session');
       model
@@ -181,7 +182,8 @@ void main() {
           TransferItem('fixture.txt', 5)..saved = file,
           TransferItem('incomplete', 10)..bytes = 1,
         ];
-      await model.stop();
+      await inbound.close();
+      await session.closed.timeout(const Duration(seconds: 3));
       await expectHome();
       expect(model.lastStop!.files, [file]);
       expect(await file.readAsString(), 'hello');

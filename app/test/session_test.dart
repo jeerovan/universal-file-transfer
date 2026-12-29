@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_file_transfer/lan.dart';
@@ -73,7 +75,7 @@ void main() {
       LanReceiver().pair(host.invite),
       throwsA(isA<Rejected>()),
     );
-    for (final sender in [scanner, display, scanner]) {
+    for (final (attempt, sender) in [scanner, display, scanner].indexed) {
       final receiver = identical(sender, scanner) ? display : scanner;
       final done = Completer<Outcome>();
       receiver.onResult = null;
@@ -89,7 +91,7 @@ void main() {
         receiver.accept(dest, {'unknown'}),
         throwsA(isA<Rejected>()),
       );
-      if (count == 2) {
+      if (attempt == 2) {
         await receiver.decline();
         expect(await done.future, Outcome.declined);
         expect(await dest.list().length, count);
@@ -104,12 +106,40 @@ void main() {
       );
       await until(() => receiver.files.isEmpty);
       expect(await saved.single.readAsString(), 'Second');
+      expect(saved.single.parent.path, dest.path);
       expect(await saved.single.parent.list().length, 1);
       expect(p.basename(saved.single.path), 'two.txt');
     }
   });
   for (final fromScanner in [true, false]) {
     final direction = fromScanner ? 'scanner sends' : 'display sends';
+    test(
+      '$direction groups raw HTTPS fragments and writes the exact tail',
+      () async {
+        const block = 256 * 1024;
+        final random = Random(42);
+        final bytes = Uint8List.fromList(
+          List.generate(2 * block + 37, (_) => random.nextInt(256)),
+        );
+        final input = await File(p.join(root.path, 'noise'))
+            .writeAsBytes(bytes);
+        final sender = fromScanner ? scanner : display;
+        final receiver = fromScanner ? display : scanner;
+        final writes = <int>[];
+        final saved = <File>[];
+        final results = <Outcome>[];
+        sender.onResult = receiver.onResult = results.add;
+        receiver.onFileProgress = (_, n) => writes.add(n);
+        receiver.onSaved = (_, file) => saved.add(file);
+        await sender.offer([input]);
+        await until(() => receiver.incoming);
+        await receiver.accept(dest, {receiver.files.single.id});
+        await until(() => results.length == 2);
+        expect(results, [Outcome.completed, Outcome.completed]);
+        expect(writes.take(4), [block, 2 * block, bytes.length]);
+        expect(await saved.single.readAsBytes(), orderedEquals(bytes));
+      },
+    );
     test(
       '$direction a split file, whole files and empty files together',
       () async {
@@ -135,10 +165,21 @@ void main() {
         final saved = <File>[];
         receiver.onSaved = (_, file) => saved.add(file);
         var progress = 0;
+        final counts = <String, int>{};
+        var verified = false;
+        receiver.onFileProgress = (id, n) {
+          final delta = n - (counts[id] ?? 0);
+          expect(delta, inInclusiveRange(1, 256 * 1024));
+          counts[id] = n;
+        };
         receiver.report = (phase, n) {
           if (phase == Phase.transferring) {
             expect(n, greaterThanOrEqualTo(progress));
             progress = n;
+          } else if (phase == Phase.verifying) {
+            expect(progress, 50000013);
+            expect(counts.values, unorderedEquals([50000002, 5, 6]));
+            verified = true;
           }
         };
         await sender.offer([bulk, first, second, empty]);
@@ -152,11 +193,16 @@ void main() {
         await until(() => receiver.files.isEmpty);
         expect(display.peakDownloads, 3);
         expect(progress, 50000013);
+        expect(verified, isTrue);
         expect(saved, hasLength(4));
         final large = saved.firstWhere(
           (f) => p.basename(f.path) == 'large.bin',
         );
         expect(await large.length(), 50000002);
+        expect(
+          await sha256.bind(large.openRead()).first,
+          await sha256.bind(bulk.openRead()).first,
+        );
         expect(await large.openRead(50000000).expand((b) => b).toList(), [
           41,
           42,
@@ -166,7 +212,7 @@ void main() {
     );
 
     test(
-      '$direction cancellation stops inflight bytes and cleans staging',
+      '$direction disconnect stops inflight bytes and cleans staging',
       () async {
         final sender = fromScanner ? scanner : display;
         final receiver = fromScanner ? display : scanner;
@@ -186,6 +232,44 @@ void main() {
             .timeout(const Duration(seconds: 15));
         expect(stopped, isTrue);
         expect(await dest.list().isEmpty, isTrue);
+      },
+    );
+    test(
+      '$direction scanner cancels three HTTPS requests and sends again',
+      () async {
+        final sender = fromScanner ? scanner : display;
+        final receiver = fromScanner ? display : scanner;
+        final file = await File(p.join(root.path, 'parallel.bin'))
+            .writeAsBytes(Uint8List(2 * 1024 * 1024));
+        final failures = <Object>[];
+        final results = <Outcome>[];
+        for (final peer in [display, scanner]) {
+          peer.onDisconnect = failures.add;
+          peer.onResult = results.add;
+        }
+        scanner.report = (phase, count) {
+          if (phase == Phase.transferring &&
+              count > 65536 &&
+              !scanner.cancelling) {
+            unawaited(scanner.cancelTransfer());
+          }
+        };
+        await sender.offer([file, file, file]);
+        await until(() => receiver.incoming);
+        await receiver.accept(dest, receiver.files.map((f) => f.id).toSet());
+        await until(() => failures.isNotEmpty || results.length == 2);
+        expect(failures, isEmpty);
+        expect(results, [Outcome.cancelled, Outcome.cancelled]);
+        expect(scanner.peakDownloads, 3);
+        expect(await dest.list().isEmpty, isTrue);
+        scanner.report = null;
+        await scanner.offer([first]);
+        await until(() => display.incoming);
+        expect(display.bytes, 0);
+        await display.accept(dest, {display.files.single.id});
+        await until(() => results.length == 4);
+        expect(results.skip(2), [Outcome.completed, Outcome.completed]);
+        expect(failures, isEmpty);
       },
     );
   }
@@ -278,7 +362,10 @@ void main() {
       expect(scanner.bytes, 0);
       await scanner.accept(dest, {for (final file in scanner.files) file.id});
       await until(() => scanner.files.isEmpty && display.files.isEmpty);
-      expect(saved.values.map((file) => file.path).toSet(), hasLength(4));
+      expect(saved, hasLength(4));
+      expect(saved[repeat.id]!.path, saved[offers.first.id]!.path);
+      expect(saved.values.map((file) => file.path).toSet(), hasLength(3));
+      expect(await dest.list().length, 3);
       for (final entry in saved.entries) {
         expect(
           await entry.value.readAsString(),

@@ -6,7 +6,7 @@ This private Flutter package compares the [app's HTTPS implementation](../app/li
 
 From this directory, run `flutter pub get` and `flutter test --no-pub -d windows integration_test/session_test.dart` on a desktop with a private IPv4 interface. The test connects two native WebRTC peers using in-memory SDP and direct host candidates. It hands the ordered channels to the [file session adapter](lib/session_channel.dart). Both peers use the same model as the LAN app to choose files, review a batch and accept a subset before transferring. The test checks both directions on one session, including an empty file and a payload larger than the flow-control window.
 
-This test exercises the workflow after a verified data channel opens. QR-based internet rendezvous, remote peer verification and STUN on separate networks remain independent checks. Neither the website nor the deployed v1 Worker is contacted.
+This test uses the [shared app adapter](../app/lib/session_channel.dart) after a verified data channel opens. See the [native test instructions](../signaling/README.md) for QR and Worker coverage. QR-based internet rendezvous, remote peer verification and STUN on separate networks remain independent checks. Neither the website nor the deployed v1 Worker is contacted.
 
 ## Build two test binaries
 

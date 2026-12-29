@@ -9,8 +9,11 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'device_name.dart';
+import 'file_blocks.dart';
 import 'identity.dart';
 import 'invitation.dart';
+import 'windows_file_time.dart';
+import 'zstd_blocks.dart';
 
 part 'session.dart';
 
@@ -18,6 +21,14 @@ typedef Addresses = Future<List<String>> Function();
 // SHA-256 identifies the bytes. The random ID authorizes a single offered
 // copy, even when the same bytes appear more than once in a batch.
 typedef Offer = ({String name, int size, String hash, String id});
+typedef PreparedHash = ({String hash, int size, int modified, int? changed});
+typedef PreparedFiles = FutureOr<Map<File, PreparedHash>>;
+typedef PublishFile = Future<File> Function(
+  File part,
+  File destination,
+  bool replace,
+  bool Function() stopped,
+);
 
 const _connections = 3;
 const _splitAbove = 50000000;
@@ -260,28 +271,93 @@ List<Offer> _parseFiles(Map<String, dynamic> files) {
   return List.unmodifiable(parsed);
 }
 
+/// Read ordinary selections during local review. Only an explicit Send may
+/// create an offer. A Send in progress joins this pass instead of racing it.
+Future<Map<File, PreparedHash>> prepareSelection(
+  List<File> files,
+  bool Function() stopped,
+  void Function(int bytes) progress,
+) async {
+  final result = <File, PreparedHash>{};
+  var total = 0;
+  try {
+    for (final file in files) {
+      if (stopped()) break;
+      final before = await file.stat();
+      if (stopped() || before.type != FileSystemEntityType.file) break;
+      final change = _changeStamp(file, before);
+      if (change == null) continue;
+      final hash = await _hash(
+        file,
+        stopped,
+        report: (_, count) => progress(total + count),
+      );
+      final after = await file.stat();
+      if (before.size != after.size ||
+          before.modified != after.modified ||
+          change != _changeStamp(file, after)) {
+        break;
+      }
+      result[file] = (
+        hash: hash,
+        size: before.size,
+        modified: before.modified.microsecondsSinceEpoch,
+        changed: change,
+      );
+      total += before.size;
+    }
+  } on Cancelled {
+    result.clear();
+  } on FileSystemException {
+    // Send retries unreadable or changed sources and reports any failure.
+  }
+  return result;
+}
+
+int? _changeStamp(File file, FileStat stat) => Platform.isWindows
+    ? windowsChangeTime(file.path)
+    : stat.changed.microsecondsSinceEpoch;
+
 Future<List<Offer>> _prepare(
   List<File> files,
   Map<String, File> sources,
   bool Function() stopped,
-  Report? report,
-) async {
+  Report? report, {
+  PreparedFiles staged = const <File, PreparedHash>{},
+}) async {
   if (files.isEmpty || files.length > maxBatchFiles) {
     throw const FormatException('Invalid file count');
   }
   final pending = <Offer>[];
+  final preparedFiles = await staged;
+  if (stopped()) throw Cancelled();
   var prepared = 0;
   for (final file in List<File>.of(files)) {
     final name = p.basename(file.path);
     if (!validName(name)) {
       throw const FormatException('Unsupported filename');
     }
-    final size = await file.length();
-    final hash = await _hash(
-      file,
-      stopped,
-      report: (phase, bytes) => report?.call(phase, prepared + bytes),
-    );
+    final cached = preparedFiles[file];
+    final stat = cached == null ? null : await file.stat();
+    final size = stat?.size ?? await file.length();
+    // A withdrawn batch may finish its metadata read after the next review.
+    if (stopped()) throw Cancelled();
+    if (size < 0) throw const FileSystemException('Source unavailable');
+    final String hash;
+    if (cached != null &&
+        cached.size == size &&
+        (cached.changed == null
+            ? stat!.modified.millisecondsSinceEpoch == cached.modified
+            : stat!.modified.microsecondsSinceEpoch == cached.modified &&
+                  _changeStamp(file, stat) == cached.changed)) {
+      hash = cached.hash;
+    } else {
+      hash = await _hash(
+        file,
+        stopped,
+        report: (phase, bytes) => report?.call(phase, prepared + bytes),
+      );
+    }
     if (stopped()) throw Cancelled();
     if (await file.length() != size) throw Damaged();
     final id = token(16);
@@ -362,12 +438,21 @@ class LanSender {
 
   Future<void> share(File source) => shareFiles([source]);
 
-  Future<void> shareFiles(List<File> files) async {
+  Future<void> shareFiles(
+    List<File> files, {
+    PreparedFiles staged = const <File, PreparedHash>{},
+  }) async {
     if (_closed || _hasOffer || _preparing) throw Cancelled();
     if (files.length > 1 && claimed && !_parallel) throw BatchUnsupported();
     _preparing = true;
     try {
-      final pending = await _prepare(files, _sources, () => _closed, _report);
+      final pending = await _prepare(
+        files,
+        _sources,
+        () => _closed,
+        _report,
+        staged: staged,
+      );
       if (_closed) throw Cancelled();
       if (claimed && !_parallel && pending.length > 1) throw BatchUnsupported();
       _offers = pending;
@@ -828,12 +913,13 @@ class LanReceiver {
     var mismatch = false;
     for (final endpoint in endpoints) {
       if (_cancelled) throw Cancelled();
-      final client = _client = _pinnedClient(
+      HttpClient newClient() => _pinnedClient(
         endpoint,
         pin,
         () => mismatch = true,
         localAddress: localAddress,
       );
+      final client = _client = newClient();
       final access = token(32);
       onCode?.call(_comparison(pin, access));
       try {
@@ -862,10 +948,11 @@ class LanReceiver {
           await socket.close();
           throw Cancelled();
         }
+        client.close();
         return FileSession._lan(
           socket,
           access,
-          client: client,
+          client: newClient,
           endpoint: endpoint,
           peerName: peerName,
         );
@@ -1075,6 +1162,7 @@ class LanReceiver {
 
   Future<List<File>> acceptFiles(
     Directory destination, {
+    PublishFile publish = commitFile,
     Set<String>? selected,
     void Function(int)? onProgress,
     FileProgress? onFileProgress,
@@ -1095,15 +1183,7 @@ class LanReceiver {
     final staged = <String, _Incoming>{};
     var confirmed = false;
     try {
-      folder = await destination.createTemp('Transfer-');
-      final used = <String>{};
-      for (final file in files) {
-        staged[file.id] = _Incoming(
-          file,
-          folder,
-          _availableName(file.name, used),
-        );
-      }
+      folder = await _stageIncoming(destination, files, staged);
       if (_offers.length > 1) {
         final approval = await _post(
           'accept',
@@ -1130,15 +1210,16 @@ class LanReceiver {
                     res.headers.value('X-Start') != '${part.start}')) {
               throw Damaged();
             }
+            final blocks = FileBlocks(part.end - part.start, receiving: true);
             var offset = part.start;
             await for (final chunk in res.timeout(
               const Duration(seconds: 30),
             )) {
-              if (!_cancelled && failure == null) {
-                if (offset + chunk.length > part.end) throw Damaged();
-                await target.write(offset, chunk);
-                offset += chunk.length;
-                received += chunk.length;
+              for (final block in blocks.add(chunk)) {
+                if (_cancelled || failure != null) break;
+                await target.write(offset, block.data);
+                offset += block.original;
+                received += block.original;
                 onFileProgress?.call(part.file.id, target.written);
                 onProgress?.call(received);
               }
@@ -1154,6 +1235,7 @@ class LanReceiver {
                 downloadRanges(part.file.size, parallel: _parallel).length) {
               final saved = await target.verify(
                 () => _cancelled || failure != null,
+                publish,
               );
               onSaved?.call(part.file.id, saved);
             }
@@ -1191,31 +1273,76 @@ class LanReceiver {
       rethrow;
     } finally {
       _client?.close(force: true);
-      if (!confirmed && folder != null) {
-        for (final item in staged.values) {
-          await item.discard();
-        }
-        if (await folder.list().isEmpty) await folder.delete();
-      }
+      await _discardIncoming(folder, staged.values);
     }
   }
 }
 
-String _availableName(String name, Set<String> used) {
-  var candidate = name;
-  for (var i = 2; !used.add(candidate.toLowerCase()); i++) {
-    candidate = '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}';
-    if (!validName(candidate)) candidate = 'file-$i';
+// Use one private working directory on the destination filesystem. Nothing
+// in the user's folder is read to decide whether an offer should download.
+Future<Directory> _stageIncoming(
+  Directory parent,
+  List<Offer> files,
+  Map<String, _Incoming> staged,
+) async {
+  final reserved = {for (final file in files) file.name.toLowerCase()};
+  final used = <String>{};
+  final targets = <File>[];
+  for (final file in files) {
+    targets.add(
+      used.add(file.name.toLowerCase())
+          ? File(p.join(parent.path, file.name))
+          : await _numberedTarget(parent, file.name, reserved),
+    );
   }
-  return candidate;
+  final work = await parent.createTemp('.uft-');
+  for (final (index, file) in files.indexed) {
+    staged[file.id] = _Incoming(file, work, targets[index], reserved);
+  }
+  return work;
+}
+
+// Reserve literal batch names and claimed suffixes before each async lookup.
+Future<File> _numberedTarget(
+  Directory parent,
+  String name,
+  Set<String> reserved,
+) async {
+  for (var i = 2; ; i++) {
+    var next = '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}';
+    if (!validName(next)) next = 'file-$i';
+    if (!reserved.add(next.toLowerCase())) continue;
+    final path = p.join(parent.path, next);
+    if (await FileSystemEntity.type(path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return File(path);
+    }
+  }
+}
+
+Future<void> _discardIncoming(
+  Directory? work,
+  Iterable<_Incoming> staged,
+) async {
+  if (work == null) return;
+  for (final item in staged) {
+    await item.discard();
+  }
+  // Only the temporary directory is ours. Never enumerate or recursively
+  // remove the destination, even on cancellation or an interrupted receipt.
+  try {
+    await work.delete();
+  } on PathNotFoundException {
+    // Cancellation and session shutdown can both request cleanup.
+  }
 }
 
 class _Incoming {
-  _Incoming(this.offer, Directory folder, String name)
-    : part = File(p.join(folder.path, '.${token(12)}.part')),
-      destination = File(p.join(folder.path, name));
+  _Incoming(this.offer, Directory folder, this.destination, this.reserved)
+    : part = File(p.join(folder.path, '.${token(12)}.part'));
   final Offer offer;
   final File part, destination;
+  final Set<String> reserved;
   RandomAccessFile? _handle;
   File? saved;
   int _position = 0, written = 0, finished = 0;
@@ -1233,23 +1360,45 @@ class _Incoming {
     });
   }
 
-  Future<File> verify(bool Function() stopped) async {
+  bool _sealed = false;
+
+  Future<void> seal() async {
+    if (_sealed) return;
     final out = _handle ??= await part.open(mode: FileMode.writeOnly);
     await out.flush();
     await out.close();
     _handle = null;
+    _sealed = true;
+  }
+
+  Future<File> verify(bool Function() stopped, PublishFile publish) async {
+    await seal();
     if (written != offer.size ||
         await part.length() != offer.size ||
         await _hash(part, stopped) != offer.hash) {
       throw Damaged();
     }
     if (stopped()) throw Cancelled();
-    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      throw const FileSystemException('Destination already exists');
+    final replace = p.basename(destination.path) == offer.name;
+    try {
+      return saved = await publish(part, destination, replace, stopped);
+    } on PathAccessException {
+      // Shared storage can permit new downloads but protect another app's file.
+      // Only retry a refused replacement, never an absent or unsafe target.
+      if (!replace ||
+          !await part.exists() ||
+          await FileSystemEntity.type(destination.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+        rethrow;
+      }
+      if (stopped()) throw Cancelled();
+      final copy = await _numberedTarget(
+        destination.parent,
+        offer.name,
+        reserved,
+      );
+      return saved = await publish(part, copy, false, stopped);
     }
-    if (stopped()) throw Cancelled();
-    return saved = await part.rename(destination.path);
   }
 
   Future<void> discard() async {
@@ -1257,4 +1406,24 @@ class _Incoming {
     await _handle?.close();
     if (await part.exists()) await part.delete();
   }
+}
+
+// Commit only verified bytes in a same-filesystem rename. Never truncate
+// the previous copy or overwrite a file at a generated suffix.
+Future<File> commitFile(
+  File part,
+  File destination,
+  bool replace,
+  bool Function() stopped,
+) async {
+  final type = await FileSystemEntity.type(
+    destination.path,
+    followLinks: false,
+  );
+  if (type != FileSystemEntityType.notFound &&
+      (type != FileSystemEntityType.file || !replace)) {
+    throw const FileSystemException('Cannot replace this destination');
+  }
+  if (stopped()) throw Cancelled();
+  return part.rename(destination.path);
 }

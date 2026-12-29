@@ -123,7 +123,7 @@ Windows passed analysis, 43 app tests and the desktop transfer and preview integ
 - [x] **SESSION-10** Track the sender and receiver for each batch. The original implementation included troubleshooting logs, retired in SESSION-22. Tests check a simulated socket loss, private data exclusion, and late accept and decline messages crossing two withdrawals.
 - [x] **SESSION-11** Expire only the pending offer after one minute. The controlled clock test checks that review is still open at 59 seconds and expires at 60. The opt-in Windows loopback test also waited one real minute with the existing 20-second WebSocket ping interval. Both endpoints reported expiry and saved nothing. The display then offered a file in the reverse direction and the scanner verified and saved it over the same pairing. Unused QR codes still renew after five minutes.
 
-All 47 app tests passed on Windows. Both packages passed analysis and the changed Dart files passed formatting checks. The Windows release opened with a listener and matched all 21 files in its ZIP. The A30 package matched the signed debug APK in this table and opened on the pairing screen. These checks did not include an optical scan or manual cancellation on the phone. Update both peers before testing. Cancelling during an active transfer still ends the session and removes incomplete files.
+All 47 app tests passed on Windows. Both packages passed analysis and the changed Dart files passed formatting checks. The Windows release opened with a listener and matched all 21 files in its ZIP. The A30 package matched the signed debug APK in this table and opened on the pairing screen. These checks did not include an optical scan or manual cancellation on the phone. In those builds, cancelling during an active transfer ended the session. SESSION-27 supersedes that behavior for updated peers.
 
 | Retry artifact under app/build | SHA-256 |
 | --- | --- |
@@ -326,12 +326,154 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 
 ## 3 · Internet transport
 
-- [ ] Implement a versioned signaling contract locally alongside the existing website protocol. See the [Worker review](WORKER-REVIEW.md). Keep website deployments and credentials out of the new project.
-- [ ] Cover room creation, authenticated join, replay, a third peer, a late candidate, expiry before join, join immediately before expiry, dropped socket and room cleanup. Use bounded timeouts and an injectable clock.
-- [ ] Exchange offer, answer and ICE candidates over signaling. Configure Cloudflare STUN only. Reject relays and verify the peer before exposing file metadata.
-- [ ] Complete the internet-only part of SESSION-23. Publish an internet QR only with a usable signaling invitation over mobile data or Wi-Fi. Test signaling loss, expiry and reconnection. Preserve offline Wi-Fi, hotspot and Ethernet pairing throughout.
-- [ ] Extend SESSION-03 to the real internet pairing service and the remaining failure suite on an ordered WebRTC data channel. Ensure file data never uses the Worker. After signaling closes, the verified transfer should continue.
-- [ ] Test a successful direct connection on separate physical networks and a failed direct connection on restrictive networks. Both outcomes must be clearly reported. No TURN provisioning.
+- [x] **SESSION-25** follows SESSION-23 and SESSION-24. Implement the [native signaling contract](../signaling/README.md) on an isolated development Worker. Keep the website and v1 Worker unchanged. See the [Worker review](WORKER-REVIEW.md).
+- [x] **RTC-01** Cover room creation, authenticated join, replay, a third peer, a late candidate, expiry before join, join immediately before expiry, dropped socket and cleanup with an injectable clock.
+- [x] **RTC-02** Authenticate SDP and incremental ICE. Configure Cloudflare STUN only. Reject relays and verify the peer before exposing file metadata. Show an internet invitation only for a live room. Prefer authenticated HTTPS on LAN.
+- [x] **RTC-03** Extend SESSION-03 to native pairing through the development Worker. Transfer an approved subset in each direction on the same ordered data channel. Keep file traffic independent of signaling.
+- [ ] **RTC-04** Check mobile-data-only QR creation, live network switching, loss and renewal of an internet-only invitation on physical devices. Repeat offline LAN and hotspot checks with the internet-enabled builds.
+- [ ] **RTC-05** Confirm a direct transfer between separate physical networks and the failure message on a restrictive network. Record selected candidate types without network addresses. No TURN provisioning. Complete the remaining failure and platform matrix before release.
+
+### SESSION-25 development evidence
+
+The isolated Worker `uft-pairing-dev-281226` handles v2 signaling. The [runbook](../signaling/README.md) covers build flags, the local simulator and the opt-in device tests. Debug builds use the development origin. The Windows and Debian test releases specify that origin explicitly. A normal release has no development endpoint by default.
+
+Four Worker test groups exercised the room contract. The local simulator and the Cloudflare development endpoint both completed a two-party exchange and refused replay. An initial Windows run detected media in the default offer. The app now requests data only. Native Windows tests subsequently paired two endpoints, transferred a selected 510,123-byte file in both directions, compared bytes and reused the session. Component tests explicitly closed signaling before channel opening, delivered a late candidate at 4.25 seconds and rejected tampered descriptions and relay candidates. A simulated direct timeout displayed hotspot guidance.
+
+The combined QR test used a real local TLS listener and a counted internet join boundary. Reachable LAN, certificate mismatch and rejected authorization produced zero joins. An unreachable listener produced one join. The Android integration test used the displayed QR in memory and suppressed LAN pairing on the desktop. This exercises WebRTC on the same Wi-Fi. It does not establish cross-network NAT traversal.
+
+Two regressions are retained. Withdrawing a 94-file offer while the manifest was fragmented used to disconnect the session. Ordered packet writes now preserve cancellation and a subsequent offer, with no unapproved binary bytes. The QR reader also handles a non-finite transform in the image detector. The failing patterns are fixed in `qr_test.dart`. An additional local check decoded 650 deterministic internet invitations exactly.
+
+The final Windows test suite passed 150 tests. Static analysis passed for the app and evaluation package. The native Windows data-channel test observed `host / host` at both ends. The final Windows to Galaxy A30 test observed `host / srflx` on Windows, used the real Android approval screen, verified 118,784 bytes and returned to pairing. The test bypassed the camera, left its small text fixture on the phone and did not change SIM data or Wi-Fi settings. The merged Android manifest excludes microphone, Bluetooth and audio-routing permissions. The cold launch monitor timed out after upgrade, but the activity became visible and the subsequent launch and transfer passed.
+
+The existing Windows desktop HTTPS integration passed. Debian passed 27 targeted tests and ran the new Linux build. An overlapping Windows debug test build once put the wrong Flutter engine into the release bundle. Building the release separately restored the expected SDK engine hash. The final test window showed the dual-route QR and nearby devices. Verify the engine before packaging as described in the [runbook](../signaling/README.md).
+
+The independent local audit covered nine component cases. The development artifacts below have separate device evidence. The four synthetic Android receipt files were removed after their paths, creation windows and SHA-256 digests matched. The app kept the phone’s existing files. The website and production Worker were unchanged. Physical cross-network traversal, restrictive networks, iOS and macOS builds remain unverified.
+
+| Development artifact | SHA-256 |
+|---|---|
+| Windows x64 WebRTC test ZIP | `092df5e61468bed64fafe6b11e1a249d01fc2f89c9238d43bf6b0e060b84fc79` |
+| Windows `data/app.so` | `33495eb4f7b82036148af88cff438e975459bc29f40c7b745081a97bdc6e5a5a` |
+| Installed Android debug APK | `1941099745c3d6ce07d0081c8a0aaeb80f0d925608ba551c35bf5f07269e6c86` |
+| Debian `lib/libapp.so` | `bb58fdfb2e4073c97222bc315150dc2615efab12623b7735c4513a828913ba20` |
+| Development Worker source | `5de445eef54a3e62b9426c667b4e09ba6aa491507ea66498b89e15e4ecaeed62` |
+
+### SESSION-26 · Android file selection
+
+- [x] **PICK-01** Fix the Android process death after **Choose files** on the Galaxy A30. The previous sender tests selected files in Dart and missed the native picker. Two Android crash records showed `OutOfMemoryError` during `StandardMessageCodec` serialization of file-selector results. The failed allocations were about 121 and 171 MiB against a 192 MiB growth limit. This happened before the send action.
+- [x] **PICK-02** Use the system document picker, stream each Android selection to private cache off the main thread and return paths only. Apply the QR byte limit during the copy. Keep temporary sources for retry and discard late selections from previous sessions. Retain debug-only, redacted picker events. See [Android selection and diagnostics](../app/README.md#android-selection-and-diagnostics).
+- [x] **PICK-03** Retest on the installed Android debug APK `8777050b765aa74377a3f32d8b24ff1c94d69e4d033a3cf466586b1ff84f5370`. On the A30, Wi-Fi was off and mobile data enabled. The phone established a WebRTC session with Windows on its existing connection. The Android sender selected a 200 MiB local document, reached **Send file** in the original process and cancelled without offering it. It selected and sent a 4,096-byte document on that same session. Windows accepted the offer and verified every byte. Both returned to pairing. The test removed the two synthetic fixtures and confirmed no picker cache directories remained. No new crash was recorded.
+
+The A30 test used the QR in memory and Android's real document chooser. Injected row taps did not activate documents on this device. The successful harness confirmed keyboard focus on each exact synthetic document before activating it. The signed app code was unchanged during that test adjustment. Recheck with physical touches for provider-specific behavior.
+
+Local checks passed 155 Flutter tests, three native JVM tests and static analysis. The independent component audit for `picker-281226` covered bounded reads, diagnostic redaction, peer loss, transient cache recovery and withdrawal followed by retry. It retained the first failed recovery case. Evidence and the redacted Android crash frames are under `app/build/picker-281226/`. Rerun the [Android sender check](../signaling/README.md#android-sender-regression) when changing the picker or session lifecycle.
+
+### SESSION-27 · Cancel a transfer and keep the pair
+
+- [x] **CANCEL-01** Extend [PAIR-01 and transfer step 4](../PRD.md) after SESSION-26. Either device can stop a current WebRTC or HTTPS batch. Drain queued frames, release blocked workers, remove partial files and keep verified copies accessible. Preserve explicit disconnect and the fallback for older peers.
+- [x] **CANCEL-02** Require fresh approval for sender retry. Check cancellation from each peer, both peers at once, verification, delayed data, three concurrent HTTPS requests and a new offer on the same pair.
+- [x] **CANCEL-03** Check direct WebRTC using two native Windows endpoints and the isolated development Worker. Check Windows to Galaxy A30 with Wi-Fi disabled on the phone. Windows cancelled a partial send. Android stayed paired, required a new approval and verified the 34,800-byte retry. The test then disconnected explicitly. The initial and revised builds each left one test file on the phone. Both files matched the expected SHA-256.
+
+The six original regression probes reproduced unpairing. A separate concurrent HTTPS probe caught an uncaught cancellation error in the upload stream. The initial audit held the change because slow verification could delay a cancel marker past its deadline, the upload test could stop before a receiver write and the confirmation controls did not receive a state notification. The revised receiver closes each file before queuing its hash check. A regression holds verification before rename while the receiver handles the sender’s cancellation. The LAN tests now stop after actual receiver writes. Keep these cases in `app/test/active_cancel_test.dart`, `app/test/session_test.dart` and both native internet tests.
+
+The revised source passed 165 Flutter tests and static analysis on Windows. The 44 focused checks included four independent cases. A separate loopback HTTPS test cancelled four successive 50,000,001-byte transfers with three requests each. Both devices took turns sending and cancelling, then completed another approved transfer on the original connection. The desktop integration test checked real disconnection and fresh pairing. Debian passed 40 targeted tests and built a separate Linux bundle. The Windows release opened on the pairing screen. Local results are under `app/build/cancel-281226/`, including the first review in `initial-hold/` and the revised checks in `verified/`.
+
+| Local test artifact | SHA-256 |
+| --- | --- |
+| A30 installed debug APK | `2a345f468b9a7f169e8d65d87b6c6458b51b5c240f887a08b8ff4bef67a669a5` |
+| Windows release `data/app.so` | `4a27e0284605a0371d5799141f4bc6d6cf390ecff0c9338bf692b02a2641a24e` |
+| Debian release `lib/libapp.so` | `6324e2edfa2e31c2ce0f1a203864ae61ba7cce1f981ef430f04b43c03d4647a4` |
+
+The independent local audit passed all 11 required cases for source digest `14412cebb4c81baf4687c0948a328ae7f6b5f9fa780a2bcb2533f44fb33c7674`. Review digest `cfe5b5888e7c2352539987f1521ddde24d5f65a1fa8beecb4121cd24c8fb83ba` binds the case definitions, roles and evidence for this local check.
+
+- [ ] **CANCEL-04** Retest mobile-initiated cancellation on physical hardware. Investigate intermittent decoding of full-screen Android QR captures separately. Two attempts on one invitation failed before pairing. A fresh invitation succeeded. The test used an in-memory capture, leaving optical scanning unverified.
+
+### SESSION-28 · Check current copies and prepare the sender’s selection
+
+Extends [steps 2 and 3](../PRD.md) after SESSION-27. Keep the same consent and verification rules on HTTPS and WebRTC.
+
+- [x] **HASH-01** Let either device choose files again. Calculate SHA-256 during Android document copying and start ordinary file reads during local selection review. Publish only on Send. Recheck source metadata before reuse and discard abandoned selections safely.
+- [x] **HASH-02** Check app saves across pairings and restarts plus existing files under the chosen destination. Only skip matching bytes. Preserve changed files, ignore staging remnants and recover after an interrupted folder history append.
+- [x] **HASH-03** Disable matching rows and exclude them from approval. An all-match review offers Done without a download or save receipt. A new offer invalidates pending checks. Approval still expires after one minute.
+
+Windows passed 181 Flutter tests, analysis, native pinned HTTPS, direct WebRTC and the separate WebRTC evaluation test. The 64 targeted checks include seven independent challenges and follow-up regressions. All seven first reproduced on earlier builds and passed after corrections. They cover abandoned partial files, interrupted folder records, Windows edits preserving size and modification time, a listing error followed by a readable match, a delayed attempt to expand approval, a cancellation during the Android metadata check and a filename that looks like a staging token. The picker cache recovery test also reproduced a deletion race and now passes after awaiting the cancelled read. Three Android JVM tests passed and a debug APK built.
+
+In three Windows Flutter component runs on the same 16 MiB fixture the median wait from Send to the metadata offer was 198 ms when hashing began at Send. With the local pass completed during review, its median cost was 197 ms during review and 0.82 ms after Send. This measures how much work moved before Send. It excludes the picker, consent and network transport.
+
+- [x] **HASH-04** Verified both WebRTC directions between Windows and a Samsung A30 using mobile data. The phone opened a 200 MiB local selection without a process restart or an offer, cancelled it and sent a separate 4 KiB fixture. Windows verified the bytes. The A30 stayed paired after a partial cancellation, verified 34,829 bytes on retry and skipped the same offer with zero payload. An additional hardware check restarted the receiving app, established a fresh WebRTC session and offered those bytes under a different name. The A30 again skipped them with zero payload. Wi-Fi and mobile data settings were unchanged.
+- [x] **HASH-05** Debian passed 58 targeted checks and an additional test that encountered four real directory access errors before identifying a readable match. Built Linux x64 and Windows x64 for the development signaling environment. Verified the installed A30 debug APK against the built package and checked the running Windows release and its pairing controls.
+- [ ] **HASH-06** Verify on physical iOS and macOS devices. Real cellular throughput remains a separate measurement.
+
+### SESSION-29 · Selective compression for direct WebRTC
+
+This implements the [transfer requirements](../PRD.md) using [per-batch negotiation and bounded Zstandard frames](ARCHITECTURE.md#shared-file-blocks). It builds on the verified receipt, duplicate review and cancellation flows.
+
+- [x] **ZSTD-01** Sample approved files, run Zstandard level 1 off the UI thread and keep only blocks saving more than 10%. The [integrated session check](TRANSPORT-EVALUATION.md#integrated-session-check) reproduced the CSV and ZIP payload sizes. HTTPS stays unchanged.
+- [x] **ZSTD-02** Use original bytes for the 512 KiB credit window, progress, SHA-256, receipts and duplicate checks. Block assembly, decoded output and frame boundaries are bounded. Independent testing exposed acceptance of a second empty frame. The [regression tests](../app/test/web_rtc_compression_test.dart) now reject that case.
+- [x] **ZSTD-03** Windows passed static analysis, 197 Flutter tests, 66 focused checks including six independent challenges, native two-way WebRTC, the separate evaluation session and the desktop HTTPS flow. The native cancellation test now observes the byte counter because a compressed file could finish between polling intervals. Debian passed 80 targeted tests and built a Linux x64 release with the native codec.
+- [x] **ZSTD-04** Windows and the A30 paired on a direct WebRTC path with the phone on mobile data. A 522,029-byte synthetic file was cancelled mid-transfer, retried on the same pair, verified and then skipped with zero file bytes. In reverse, the A30 selected a 200 MiB file locally and sent only a separate 4 KiB fixture. Windows verified the bytes.
+- [ ] **ZSTD-05** Check packaging and direct transfers on iOS and macOS hardware. Measure sustained throughput separately from the size reductions above.
+
+### SESSION-30 · Simplify the transfer heading
+
+- [x] **LABELS-01** The heading shows the direction using singular or plural wording. The subtitle shows only the peer name and disappears for unnamed devices. Session identifiers still protect action handling, and nearby devices still show the matching code before approval.
+- [x] **LABELS-02** Windows passed analysis, 199 app tests, 38 focused checks and the desktop HTTPS flow. Debian passed 36 checks and built the Linux app. The updated Windows build and A30 APK opened on the pairing screen. Light and dark widget renders covered the active transfer layout at 360 × 720. The transfer and disconnect fixtures use synthetic data.
+
+### SESSION-31 · Shared file handling on LAN and internet
+
+Builds on SESSION-29 and the [transfer requirements](../PRD.md). Local review attempt `shared-281226` tracks the original investigation `48c7d563c9c3` and blind review `e7d59df57246`, including earlier `writes-281226` cases for range boundaries, progress and failure cleanup.
+
+- [x] **BLOCK-01** Both transports use [bounded groups](../app/lib/file_blocks.dart) per file range. Raw overrun rejection, uneven tails, mixed WebRTC credit, cancellation with buffered data and retry have [regression coverage](../app/test/web_rtc_compression_test.dart). The first bidirectional test retained a previous receiver callback when reversing direction. Resetting both callbacks and failing immediately on disconnect made each direction independently observable.
+- [x] **BLOCK-02** Both transports use [negotiated Zstandard](ARCHITECTURE.md#shared-file-blocks) only after approval. The [HTTPS test](../app/test/lan_blocks_test.dart) checked three ranges, ciphertext size and verified saves in both directions, plus the fixed-length fallback. A [new boundary test](../app/test/file_blocks_test.dart) caught an oversized raw fragment emitting the last group before rejection. The receiver now checks the entire fragment first.
+- [x] **BLOCK-03** Independent review held the first build after 211 app tests and 79 focused checks passed. A 262,143-byte file followed by a short read could stall WebRTC write credit. The [new regression](../app/test/web_rtc_compression_test.dart) failed at five seconds and passed after the receiver released previously written credit early. The corrected source `2cce43902123` passed Windows analysis, 212 app tests and 82 focused checks including five independent challenges. The A30 ARM64 release APK `0fd7c1fcbc64` matched the installed hash and updated in place with the same development signer. Windows release code `c5627ae7b695` matched the verified x64 bundle `ba06319dc096`. Both opened on pairing using development signaling. [Prototype measurements](TRANSPORT-EVALUATION.md#a30-lan-direction-and-disk-writes) predate both candidates.
+- [x] **BLOCK-04** The separately authorized [cellular size comparison](TRANSPORT-EVALUATION.md#file-size-on-the-direct-internet-path) and [Wi-Fi connection comparison](TRANSPORT-EVALUATION.md#one-versus-three-https-connections-on-the-a30) measured the shared file handling code using temporary instrumented release builds. The uninstrumented packages were checked for startup only. All 14 device transfers verified. The A30 returned to Wi-Fi off and SIM data on with the installed app preserved.
+
+Local review records are under `app/build/shared-281226/`. The `baseline` submissions, first `candidate` hold, `corrected` case union and `revised-windows` and `revised-a30` startup checks are separate. The 18 local cases retain every earlier requirement and add the short-read failure, exact credit boundary and delayed-credit cancellation. The final local review digest is `4fcf9a1449b1c0df09bcce537cf67d5535ac1d975eea1e2e83a4947b8b875a29`. The launch checks establish artifact identity and pairing-screen readiness only.
+
+The follow-up investigation `size-281226` left application source unchanged. The local replay passed 36 tests, including a 52,428,802-byte WebRTC transfer with one end-of-file marker and one verified save. After a fixture adjustment invalidated the original evidence, both independent boundary cases ran again and passed. Device evidence is separate under `direct` and `lan-compare`. The [mobile](../evaluation/results/webrtc-size-a30-20261228.json) and [LAN](../evaluation/results/lan-size-a30-20261228.json) records identify the test builds. A Wi-Fi band change prevented a matched 5 GHz comparison.
+
+### SESSION-32 · Android file selection and approval
+
+PRD step 2 applies to both HTTPS and WebRTC. The receiver still decides before any file bytes leave the sender.
+
+- [x] **PICK-01** Show local names and available sizes during copying, with measured byte progress. Keep Send disabled until the private batch is complete. Discard obsolete results after cancel, background failure, a peer offer or a new pairing.
+- [x] **PICK-02** Hash during the existing copy. Use the OS modification timestamp on Android 8.1 and later. Validate the stamp and size at Send, reuse the digest for unchanged copies and rehash changed copies. Preserve one explicit offer per Send.
+- [x] **PICK-03** Keep incoming approval controls usable while an interrupted picker finishes. The initial widget challenge reproduced both buttons being disabled. A permanent crossed-offer regression and the unchanged challenge passed after separating picker and approval controls.
+
+On 28 December 2026, the original A30 app first showed the synthetic 64 MiB filename at 830 ms and became ready at 831 ms. The first revision showed the preview at 204 ms but still took 3,231 ms from Send to the local waiting screen. Five private timestamp checks showed Java dropping the milliseconds retained by Dart and the OS. The corrected release showed the filename at 317 ms, became ready at 1,176 ms and reached **Waiting for approval** about 50 ms after Send without another preparation screen. These are single observations from Android accessibility polling, measuring when the phone showed each state. Copy duration varies.
+
+The isolated Windows receiver paired directly over WebRTC, verified the synthetic name, size and SHA-256, declined with zero file bytes received and disconnected. The A30 returned to its pairing screen. The synthetic file and both temporary Android test helpers were removed. No network settings or deployments changed. Android versions below 8.1 and a physical LAN replay of this picker change remain untested.
+
+Local evidence under `app/build/picker-delay-281226/` includes the original and expanded baseline reports, the failed `candidate`, the `corrected` case union, the `fixed-a30` installation check and the `approval-a30` device test. The corrected release in `verified/` has SHA-256 `3001102b97be69d8cfbf8b81f618180c691981595d05108d8588a9e1fd4897a3`. Static analysis passed alongside 219 Flutter tests, 31 focused checks including the three challenges and five native JVM tests.
+
+The independent local review passed all 13 cases with digest `0e9dfd644b7637bc68e9a7db93921b8baa3732f319512348e566791b98cb3d3e`. The Android maintainer should check for a busy picker after cancelling a stalled provider read and for a repeated preparation screen on versions using the older timestamp API. Neither case was measured in the A30 run.
+
+### SESSION-33 · Direct saves and verified replacement
+
+PRD steps 3 and 4 supersede the earlier automatic duplicate skipping in HASH-02 and HASH-03. The sender still computes SHA-256 and the receiver verifies every accepted copy. The receiver no longer reads or updates the desktop folder index. Existing index files and earlier transfer subfolders remain untouched.
+
+- [x] **SAVE-01** Review and accept repeat offers without looking up previous downloads. A directory spy counted one listing on the old code and zero on the new path with 2,000 unrelated files and an identical copy present.
+- [x] **SAVE-02** Write accepted files directly into the chosen directory after verification. Replace a same-name regular file without another prompt. Separate same-name items in a batch and avoid occupying a suffix that already belongs to another file. Preserve old contents on cancellation or damage and reject a directory or link as a replacement target.
+- [x] **SAVE-03** Windows passed static analysis and 217 app tests. The 60 focused checks include three independent challenges. The native Windows desktop journey exercised pinned HTTPS, repeat saves, stale picker results and subset approval. A separate native WebRTC test covered both directions on Windows.
+- [x] **SAVE-04** A separate A30 test app received three explicitly approved 2 KiB files from Windows over direct WebRTC. The second had identical bytes, the third changed bytes under the same name. Each receipt had the expected SHA-256 and the same single direct path. Removed the isolated package and its files. The local development-signed releases were checked for startup separately.
+
+Evidence is under `app/build/save-291226/`. The baseline records include the original failed expectations. The updated component cases, independent tester observations and fingerprints are in `candidate/`. The Windows build regenerated Android’s test registrant in the workspace. After restoring the test version, the original launch record became stale. The replacement `delivery-a30/` check verifies the installed APK against the exact Android release inputs. The Windows launch check is in `install-windows/`. The two local packages and their checksums are in `current/`. No production services were changed.
+
+The independent local review passed all 11 cases with digest `e1773816870b27886e232b1378a3f6733b3c9e4f3bc8344e46632f1efc1e1211`. The Windows tests covered case-insensitive names and occupied suffixes. Other filesystems may treat Unicode names differently. A separate process creating a suffix between the final check and rename remains untested.
+
+### SESSION-34 · One-tap default destinations
+
+Reopen SAVE-02 for discoverability. With just **Accept**, save documents to public Downloads on Android and desktop or Files on iOS. Prefer the phone gallery for supported photos and videos. Keep per-file fallback, verified replacement and access to completed files on cancellation. Leave existing Android private downloads untouched.
+
+The initial source snapshot for `locate-291226` is `c2ddfa07875a12d65987625ed75045865ef4b04abda45c9905561cf6d9d5dcc6`. The cumulative cases under `app/build/locate-291226/media/` include the investigation (`d9ed2f63867da4f05b17f7c7808df46bb3125d9887c26ebf760e9cf1db3ba5e9`) and independent review (`7bcc0251fdbf38108541310ec74a8dffd86166fdcfd6d558ced22a27f57e0e9c`). Check default lookup, stale approval, verified publication and retained receipts independently of device visibility.
+
+- [x] **LOCATION-01** PRD steps 3 and 4 now use one **Accept** action on all five platforms. Test the default and delayed directory lookups, duplicate taps, changed offers, mixed gallery results and retained files. A failed attempt to replace a protected regular file can use a free number. No destination inventory is required.
+- [x] **LOCATION-02** Windows passed analysis, 231 app tests, 119 focused and independent checks, and the native pinned HTTPS desktop journey with a temporary Downloads provider. A separate run passed all 16 approval cases after switching the optional Wi-Fi viewer fixture to a per-run filename. The isolated A30 test used a paired in-process channel. Two three-file batches drove the real UI and native storage. The second pass checked replacement, Gallery for a valid PNG, Downloads for a text document and an invalid video, both Android indexes and the photo viewer. An earlier index query had a shell quoting error. Indexing is asynchronous. The second check confirmed visibility, not a timing guarantee.
+- [x] **LOCATION-03** After a failing interruption test, separate the iOS Photos permission request from publishing an asset. Recheck cancellation after permission. The test now confirms no insertion after stopping. The iOS Files settings, add-only Photos path and both macOS Downloads entitlements were inspected locally. iOS, macOS, Linux and pre-Android 11 behavior still need native validation.
+- [x] **LOCATION-04** The local development builds opened at pairing on Windows and the A30. The Android release was rebuilt with release plugin registration after a debug-only integration plugin caused the first compilation to fail. Its SHA-256 is `d5bd2bc8871b54fa1039532b7f5ab2106b2af82c3fd215d787c2ac755a26baff`. All 24 Windows ZIP members matched the running files. The ZIP SHA-256 is `2e1d228b261839430456df71b7669aa7d11f3c97671b13a857db06841d20e11d`. The two launch records and packages are under `app/build/locate-291226/{install-a30,install-windows,current}`. No production deployment changed.
+
+**Android test incident.** The first test used a different application ID but retained the main Gradle namespace. Before an APK existed the Flutter integration runner resolved that namespace as its cleanup target. Android recorded removal of the main app on 29 December at 09:01. Private files and settings may have been deleted. The app had no retained package record and Android backup was disabled. The owner was informed and approved a fresh installation. Earlier data was not restored. The correction uses a standalone test build with separate namespace, Kotlin packages and provider authorities. Verify the compiled and installed identities before launch or removal. The cold-build regression guards both identities. The separate app and synthetic files were removed. Keep this incident open for any further report of lost data.
+
+All 15 local cases passed independent review in `app/build/locate-291226/review/`. Review digest `42e51912ee84d321c7dd7287f6fa1b5e2dad3f140ac2d84c91e50c5149de0e92` covers the component checks. The final diff has SHA-256 `daff76ee41ccb60ee2711d2fcbe83b3f8e5c94c5349aa5072187038dc3524f0d`. The installation checks are separate. The local review does not establish recovery of earlier data or authorize a production release.
 
 ## 4 · Platform confidence
 
@@ -339,7 +481,7 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 |---|---|
 | Windows ↔ Android | QR scanner, firewall, offline LAN, hotspot and reverse direction |
 | Android ↔ iPhone | Local network permission, mobile switching, foreground transfer |
-| iPhone ↔ macOS | Camera permission, storage permissions and save behavior |
+| iPhone ↔ macOS | Camera permission, storage permissions and save behavior. Verify that a batch with composed and decomposed Unicode spellings of the same name preserves both payloads on volumes that treat the spellings as equivalent. |
 | Linux ↔ mobile | Network interfaces, scanning the desktop QR and destination permissions |
 | Desktop ↔ desktop | Wi-Fi discovery, matching-code approval, large files and cancellation |
 

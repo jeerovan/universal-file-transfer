@@ -10,11 +10,21 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart' show ShareParams, SharePlus;
 
+import 'file_selection.dart';
 import 'invitation.dart';
 import 'qr_image.dart';
 import 'transfer_model.dart';
 
 Future<String?> pickQrFile(DateTime Function() clock) async {
+  if (Platform.isAndroid) {
+    final selection = await pickAndroidFiles(qr: true);
+    try {
+      if (selection.files.isEmpty) return null;
+      return await _decodeQrFile(XFile(selection.files.single.path), clock);
+    } finally {
+      await selection.release();
+    }
+  }
   final file = await openFile(
     acceptedTypeGroups: const [
       XTypeGroup(
@@ -26,6 +36,10 @@ Future<String?> pickQrFile(DateTime Function() clock) async {
     ],
   );
   if (file == null) return null;
+  return _decodeQrFile(file, clock);
+}
+
+Future<String> _decodeQrFile(XFile file, DateTime Function() clock) async {
   final length = await file.length();
   if (length <= 0 || length > maxImageBytes) throw const FormatException();
   // Bound the read even if the file grows after checking its length.
@@ -172,6 +186,15 @@ class _QrToolsState extends State<QrTools> {
     final seconds = (left / 1000).ceil();
     return Column(
       children: [
+        if (png != null && widget.model.openRoom != null)
+          Text(
+            !widget.model.internetReady
+                ? 'Local network'
+                : widget.model.internetOnly
+                ? 'Internet'
+                : 'Local network or internet',
+            textAlign: TextAlign.center,
+          ),
         if (expires != null)
           Text(
             seconds > 0

@@ -1,0 +1,646 @@
+{
+  "configuration": {
+    "tested": "2026-12-28",
+    "direction": "Windows x64 release probe to Galaxy A30 Android debug",
+    "window_unit": "KiB",
+    "credit_interval_bytes": 262144,
+    "frame_bytes": 16384,
+    "file_payload_bytes": 28148128,
+    "credits": "cumulative arrival times in microseconds from start of frame loop",
+    "max_buffer": "bytes, sampled every 200 ms during sender transfer",
+    "source_snapshot": "765175e6d3dc864b60b5a5cc484519244bc53a8855bbf36cbcaafa774fcf86a8",
+    "probe_sha256": "66f2a73923b74b9c580e8617c4ac6bef72cb1189be998bcbaecf4e255aa6b206",
+    "receiver_apk_sha256": "266138879bbe22634444283fad9da1b3dd4c315bb72f6d1f40b34b2b1a1ae962",
+    "mobile_network": "A30 Wi-Fi disabled, SIM data enabled. Direct UDP verified. Carrier route and retransmitted traffic not measured.",
+    "codec_benchmarks": "zstandard 0.25.0, Brotli 1.2.0, lz4 4.4.5 Python wheels on Windows. Matching native sources with NDK 28.2.13676358 clang -O3 on A30."
+  },
+  "trials": [
+    {
+      "ok": "warm.bin",
+      "n": 524288,
+      "window": 512,
+      "receipt_us": 947585,
+      "queued_us": 7515,
+      "UI_KiB_s": 73143,
+      "blocked_us": 0,
+      "waits": 0,
+      "frames": 32,
+      "send_us": 6531,
+      "max_send_us": 1146,
+      "credits": [
+        570716,
+        734853
+      ],
+      "max_buffer": 0,
+      "empty": 0,
+      "samples": 0,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 66.0
+    },
+    {
+      "ok": "0.zip",
+      "n": 5244598,
+      "window": 512,
+      "receipt_us": 4469643,
+      "queued_us": 3531306,
+      "UI_KiB_s": 1450,
+      "blocked_us": 3456541,
+      "waits": 19,
+      "frames": 321,
+      "send_us": 68082,
+      "max_send_us": 1179,
+      "credits": [
+        319563,
+        363913,
+        520301,
+        689094,
+        879283,
+        1086922,
+        1362529,
+        1583910,
+        1776206,
+        1909428,
+        2056797,
+        2183973,
+        2571993,
+        2676636,
+        2863940,
+        2932898,
+        3196612,
+        3363249,
+        3531037,
+        3880142
+      ],
+      "max_buffer": 281580,
+      "empty": 5,
+      "samples": 17,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 187.0
+    },
+    {
+      "ok": "0.zip.zst",
+      "n": 5244731,
+      "window": 1024,
+      "receipt_us": 3405462,
+      "queued_us": 2267616,
+      "UI_KiB_s": 2259,
+      "blocked_us": 2213680,
+      "waits": 17,
+      "frames": 321,
+      "send_us": 47435,
+      "max_send_us": 1090,
+      "credits": [
+        264416,
+        472494,
+        590007,
+        696768,
+        800834,
+        877497,
+        1030478,
+        1241936,
+        1415936,
+        1485428,
+        1606401,
+        1706373,
+        1836374,
+        1934860,
+        2063183,
+        2175021,
+        2267284,
+        2477865,
+        2661407,
+        2794761
+      ],
+      "max_buffer": 767720,
+      "empty": 0,
+      "samples": 12,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 113.0
+    },
+    {
+      "ok": "1.zip",
+      "n": 5244598,
+      "window": 1024,
+      "receipt_us": 10800455,
+      "queued_us": 9462225,
+      "UI_KiB_s": 541,
+      "blocked_us": 9416937,
+      "waits": 17,
+      "frames": 321,
+      "send_us": 39210,
+      "max_send_us": 542,
+      "credits": [
+        878130,
+        1746877,
+        2448020,
+        2970292,
+        3520499,
+        3884984,
+        4295675,
+        4830465,
+        5715677,
+        6560697,
+        7134470,
+        7668364,
+        8076308,
+        8459562,
+        8801935,
+        9130262,
+        9461931,
+        9757019,
+        10017598,
+        10302164
+      ],
+      "max_buffer": 1044144,
+      "empty": 0,
+      "samples": 47,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 71.0
+    },
+    {
+      "ok": "1.zip.zst",
+      "n": 5244731,
+      "window": 512,
+      "receipt_us": 10138798,
+      "queued_us": 9331850,
+      "UI_KiB_s": 549,
+      "blocked_us": 9284081,
+      "waits": 19,
+      "frames": 321,
+      "send_us": 41503,
+      "max_send_us": 3269,
+      "credits": [
+        919331,
+        1902847,
+        3461076,
+        4706766,
+        5200232,
+        5604428,
+        5870718,
+        6220546,
+        6515514,
+        6979366,
+        7231872,
+        7464991,
+        7761883,
+        8106928,
+        8353981,
+        8593888,
+        8823656,
+        9102082,
+        9331440,
+        9589197
+      ],
+      "max_buffer": 519844,
+      "empty": 0,
+      "samples": 47,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 106.0
+    },
+    {
+      "ok": "values.csv",
+      "n": 4400000,
+      "window": 512,
+      "receipt_us": 3847939,
+      "queued_us": 2970873,
+      "UI_KiB_s": 1447,
+      "blocked_us": 2923926,
+      "waits": 15,
+      "frames": 269,
+      "send_us": 41707,
+      "max_send_us": 2573,
+      "credits": [
+        262108,
+        489720,
+        738843,
+        917315,
+        1139716,
+        1312641,
+        1497310,
+        1708030,
+        1867704,
+        2057472,
+        2269994,
+        2450467,
+        2640928,
+        2793413,
+        2969001,
+        3175621
+      ],
+      "max_buffer": 407100,
+      "empty": 0,
+      "samples": 15,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 90.0
+    },
+    {
+      "ok": "values.csv.zst",
+      "n": 1068388,
+      "window": 512,
+      "receipt_us": 966587,
+      "queued_us": 605662,
+      "UI_KiB_s": 1725,
+      "blocked_us": 590276,
+      "waits": 3,
+      "frames": 66,
+      "send_us": 13567,
+      "max_send_us": 451,
+      "credits": [
+        261672,
+        389782,
+        605225,
+        765732
+      ],
+      "max_buffer": 375968,
+      "empty": 0,
+      "samples": 3,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 138.0
+    },
+    {
+      "ok": "values.csv.br",
+      "n": 1176794,
+      "window": 512,
+      "receipt_us": 1544261,
+      "queued_us": 669518,
+      "UI_KiB_s": 1718,
+      "blocked_us": 655233,
+      "waits": 3,
+      "frames": 72,
+      "send_us": 12741,
+      "max_send_us": 867,
+      "credits": [
+        363842,
+        532970,
+        668508,
+        1330243
+      ],
+      "max_buffer": 287792,
+      "empty": 0,
+      "samples": 3,
+      "route": [
+        "host",
+        "host"
+      ],
+      "transport": "udp",
+      "rtt_ms": 143.0
+    }
+  ],
+  "android_native_fields": [
+    "encoded_bytes",
+    "median_encode_us",
+    "median_decode_us"
+  ],
+  "android_native": {
+    "0.zip": {
+      "zstd1": [
+        5244731,
+        9173,
+        2153
+      ],
+      "br1": [
+        5244607,
+        16227,
+        4340
+      ],
+      "lz40": [
+        5265166,
+        1956,
+        1240
+      ],
+      "zstd3": [
+        5244731,
+        14366,
+        1312
+      ],
+      "zstd-3": [
+        5244731,
+        5150,
+        1309
+      ],
+      "br4": [
+        5244603,
+        133218,
+        4365
+      ]
+    },
+    "values.csv": {
+      "zstd1": [
+        1068388,
+        52024,
+        16420
+      ],
+      "br1": [
+        1176794,
+        91303,
+        56643
+      ],
+      "lz40": [
+        1830510,
+        28622,
+        5317
+      ],
+      "zstd3": [
+        1229815,
+        150430,
+        27232
+      ],
+      "zstd-3": [
+        1703639,
+        32254,
+        12812
+      ],
+      "br4": [
+        1063971,
+        430334,
+        41072
+      ]
+    },
+    "1.zip": {
+      "zstd1": [
+        5244731,
+        9029,
+        2101
+      ],
+      "br1": [
+        5244607,
+        16050,
+        4423
+      ],
+      "lz40": [
+        5265166,
+        1927,
+        1254
+      ],
+      "zstd3": [
+        5244731,
+        13872,
+        1293
+      ],
+      "zstd-3": [
+        5244731,
+        5008,
+        1326
+      ],
+      "br4": [
+        5244603,
+        134119,
+        4401
+      ]
+    }
+  },
+  "windows_codec": {
+    "0.zip:gzip1": {
+      "original": 5244598,
+      "encoded": 5246211,
+      "sample": 65574,
+      "pct": 100.031,
+      "encode_ms": 130.54,
+      "decode_ms": 4.3
+    },
+    "0.zip:lz4": {
+      "original": 5244598,
+      "encoded": 5244941,
+      "sample": 65559,
+      "pct": 100.007,
+      "encode_ms": 3.07,
+      "decode_ms": 1.83
+    },
+    "0.zip:zstd-3": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 1.86,
+      "decode_ms": 0.51
+    },
+    "0.zip:zstd1": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 1.68,
+      "decode_ms": 0.5
+    },
+    "0.zip:zstd3": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 1.99,
+      "decode_ms": 0.44
+    },
+    "0.zip:br1": {
+      "original": 5244598,
+      "encoded": 5244607,
+      "sample": 65540,
+      "pct": 100.0,
+      "encode_ms": 4.97,
+      "decode_ms": 2.59
+    },
+    "0.zip:br4": {
+      "original": 5244598,
+      "encoded": 5244603,
+      "sample": 65540,
+      "pct": 100.0,
+      "encode_ms": 25.62,
+      "decode_ms": 2.83
+    },
+    "1.zip:gzip1": {
+      "original": 5244598,
+      "encoded": 5246211,
+      "sample": 65574,
+      "pct": 100.031,
+      "encode_ms": 130.21,
+      "decode_ms": 4.46
+    },
+    "1.zip:lz4": {
+      "original": 5244598,
+      "encoded": 5244941,
+      "sample": 65559,
+      "pct": 100.007,
+      "encode_ms": 2.51,
+      "decode_ms": 1.62
+    },
+    "1.zip:zstd-3": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 2.09,
+      "decode_ms": 1.2
+    },
+    "1.zip:zstd1": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 2.3,
+      "decode_ms": 1.2
+    },
+    "1.zip:zstd3": {
+      "original": 5244598,
+      "encoded": 5244731,
+      "sample": 65546,
+      "pct": 100.003,
+      "encode_ms": 2.37,
+      "decode_ms": 1.18
+    },
+    "1.zip:br1": {
+      "original": 5244598,
+      "encoded": 5244607,
+      "sample": 65540,
+      "pct": 100.0,
+      "encode_ms": 4.67,
+      "decode_ms": 2.6
+    },
+    "1.zip:br4": {
+      "original": 5244598,
+      "encoded": 5244603,
+      "sample": 65540,
+      "pct": 100.0,
+      "encode_ms": 32.33,
+      "decode_ms": 2.62
+    },
+    "values.csv:gzip1": {
+      "original": 4400000,
+      "encoded": 1370685,
+      "sample": 20615,
+      "pct": 31.152,
+      "encode_ms": 42.3,
+      "decode_ms": 8.96
+    },
+    "values.csv:lz4": {
+      "original": 4400000,
+      "encoded": 1831285,
+      "sample": 28656,
+      "pct": 41.62,
+      "encode_ms": 6.74,
+      "decode_ms": 2.31
+    },
+    "values.csv:zstd-3": {
+      "original": 4400000,
+      "encoded": 1703639,
+      "sample": 26483,
+      "pct": 38.719,
+      "encode_ms": 8.24,
+      "decode_ms": 3.6
+    },
+    "values.csv:zstd1": {
+      "original": 4400000,
+      "encoded": 1068388,
+      "sample": 15510,
+      "pct": 24.282,
+      "encode_ms": 11.35,
+      "decode_ms": 4.48
+    },
+    "values.csv:zstd3": {
+      "original": 4400000,
+      "encoded": 1229815,
+      "sample": 17499,
+      "pct": 27.95,
+      "encode_ms": 22.06,
+      "decode_ms": 4.74
+    },
+    "values.csv:br1": {
+      "original": 4400000,
+      "encoded": 1176794,
+      "sample": 16513,
+      "pct": 26.745,
+      "encode_ms": 19.83,
+      "decode_ms": 16.79
+    },
+    "values.csv:br4": {
+      "original": 4400000,
+      "encoded": 1063971,
+      "sample": 16278,
+      "pct": 24.181,
+      "encode_ms": 83.7,
+      "decode_ms": 11.21
+    }
+  },
+  "local_apk": {
+    "fixture": "UFT-debug-APK-local-only",
+    "raw": 269147024,
+    "zstd_256k": 128944884,
+    "ratio": 0.4791,
+    "chunks": 1027,
+    "benefit10": 833,
+    "samples": [
+      0.9562,
+      0.3679,
+      0.3925
+    ],
+    "enc_s": 0.5253,
+    "dec_check_s": 0.1912
+  },
+  "adaptive_offline": {
+    ".zip": {
+      "original": 5244598,
+      "retained": 5244598,
+      "samples": [
+        65546,
+        65546,
+        65546
+      ],
+      "sampling_ms": 0.4,
+      "raw_blocks": 21,
+      "zstd_blocks": 0,
+      "identical": true
+    },
+    ".csv": {
+      "original": 4400000,
+      "retained": 1080030,
+      "samples": [
+        15510,
+        15613,
+        15498
+      ],
+      "sampling_ms": 0.71,
+      "raw_blocks": 0,
+      "zstd_blocks": 17,
+      "identical": true
+    },
+    ".apk": {
+      "original": 269147024,
+      "retained": 129014256,
+      "samples": [
+        62667,
+        26641,
+        25724
+      ],
+      "sampling_ms": 0.65,
+      "raw_blocks": 194,
+      "zstd_blocks": 833,
+      "identical": true
+    }
+  }
+}

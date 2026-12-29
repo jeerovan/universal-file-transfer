@@ -99,6 +99,7 @@ void main() {
       final renamed = await file.copy(p.join(root.path, 'renamed.bin'));
       for (var i = 0; i < 2; i++) {
         final sender = models[i], receiver = models[1 - i];
+        final inbox = await root.createTemp('peer-');
         await sender.selectFiles([file, skip, empty]);
         await sender.send();
         await until(() => receiver.stage == Stage.review);
@@ -115,7 +116,7 @@ void main() {
         expect(sender.bytes, 0);
         expect(receiver.savedFiles, isEmpty);
         receiver.choose(receiver.items[1], false);
-        await receiver.accept(root);
+        await receiver.accept(inbox);
         await until(() => models.every((m) => m.stage == Stage.complete));
         expect(receiver.savedFiles.length, 2);
         expect(await receiver.savedFiles.first.readAsBytes(), data);
@@ -129,18 +130,22 @@ void main() {
         await sender.selectFiles([file, skip, renamed]);
         await sender.send();
         await until(() => receiver.stage == Stage.review);
-        expect(receiver.items.map(receiver.receivedBefore), [
-          true,
-          false,
-          true,
-        ]);
-        receiver.choose(receiver.items.first, false);
+        expect(receiver.selected.length, 3);
+        expect(sender.bytes, 0);
+        expect(original.parent.path, inbox.path);
         receiver.choose(receiver.items[1], false);
-        await receiver.accept(root);
+        await receiver.accept(inbox);
         await until(() => models.every((m) => m.stage == Stage.complete));
-        expect(sender.selected.single.name, 'renamed.bin');
-        expect(p.basename(receiver.savedFiles.single.path), 'renamed.bin');
-        expect(await receiver.savedFiles.single.readAsBytes(), data);
+        expect(sender.selected.length, 2);
+        expect(receiver.bytes, data.length * 2);
+        expect(receiver.savedFiles.first.path, original.path);
+        expect(
+          receiver.savedFiles.last.path,
+          p.join(inbox.path, 'renamed.bin'),
+        );
+        expect(await receiver.savedFiles.last.readAsBytes(), data);
+        expect(await File(p.join(inbox.path, 'skip.txt')).exists(), isFalse);
+        expect(await inbox.list().length, 3);
         expect(await original.readAsBytes(), data);
         for (final model in models) {
           model.reset();

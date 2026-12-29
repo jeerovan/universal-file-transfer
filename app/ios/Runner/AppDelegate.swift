@@ -1,4 +1,5 @@
 import Flutter
+import Photos
 import QuickLook
 import UIKit
 
@@ -6,6 +7,17 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate,
   QLPreviewControllerDataSource, QLPreviewControllerDelegate {
   private var previewItem: NSURL?
+
+  // Add only the selected file. No read access to the photo library is needed.
+  private func addPhoto(_ path: String, video: Bool, result: @escaping FlutterResult) {
+    let url = URL(fileURLWithPath: path)
+    PHPhotoLibrary.shared().performChanges({
+      let request = PHAssetCreationRequest.forAsset()
+      request.addResource(with: video ? .video : .photo, fileURL: url, options: nil)
+    }, completionHandler: { success, _ in
+      DispatchQueue.main.async { result(success) }
+    })
+  }
 
   func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
     previewItem == nil ? 0 : 1
@@ -40,6 +52,10 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Previous receipts cannot be reopened after a cold start. Only clear
+    // our temporary previews, never received Documents or Photos originals.
+    let previews = FileManager.default.temporaryDirectory.appendingPathComponent("uft-previews")
+    try? FileManager.default.removeItem(at: previews)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -48,6 +64,18 @@ import UIKit
     let files = FlutterMethodChannel(name: "com.jeerovan.uft/files",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     files.setMethodCallHandler { [weak self] call, result in
+      if call.method == "requestPhotos" {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+          DispatchQueue.main.async { result(status == .authorized || status == .limited) }
+        }
+        return
+      }
+      if call.method == "addPhoto", let args = call.arguments as? [String: Any],
+        let path = args["path"] as? String, let video = args["video"] as? Bool,
+        let self = self {
+        self.addPhoto(path, video: video, result: result)
+        return
+      }
       guard call.method == "open", let path = call.arguments as? String else {
         result(FlutterMethodNotImplemented)
         return

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -19,7 +20,60 @@ class _Offline extends TransferModel {
   String get deviceName => 'Test device';
 }
 
+class _LocalReceiver extends _Offline {
+  _LocalReceiver(this.peerName);
+  @override
+  final String? peerName;
+  @override
+  bool get paired => true;
+  @override
+  void start(Stream<void> changes) {}
+
+  void stopReceiving() {
+    stage = Stage.stopped;
+    notifyListeners();
+  }
+}
+
 void main() {
+  void expectPeerOnly(String? name, String pair) {
+    for (final text in ['You are the', 'Paired device', 'WebRTC', pair]) {
+      expect(find.textContaining(text), findsNothing);
+    }
+    if (name != null) expect(find.text(name), findsOneWidget);
+  }
+
+  for (final name in ['Willow Laptop', null]) {
+    testWidgets('local receiver status with peer name $name', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+      final model = _LocalReceiver(name)
+        ..pair = 'SAMPLE'
+        ..stage = Stage.transferring
+        ..sending = false
+        ..items = [TransferItem('sample.pdf', 100)]
+        ..size = 100
+        ..bytes = 50;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ivoryTheme(Brightness.light),
+          home: TransferPage(createModel: () => model),
+        ),
+      );
+      expect(find.text('Receiving file'), findsOneWidget);
+      expectPeerOnly(name, model.pair);
+      expect(find.textContaining('50 B of 100 B'), findsOneWidget);
+      expect(find.text('Cancel').hitTestable(), findsOneWidget);
+
+      model.stopReceiving();
+      await tester.pump();
+      expect(find.text('Transfer stopped'), findsOneWidget);
+      expectPeerOnly(name, model.pair);
+      expect(find.text('Try again'), findsNothing);
+    });
+  }
+
   void expectNoHistory() {
     expect(find.text('Session log'), findsNothing);
     expect(find.byTooltip('Session log'), findsNothing);
@@ -28,7 +82,90 @@ void main() {
   }
 
   testWidgets(
-    'Cancel keeps verified files accessible without session history',
+    'Cancel drains the batch and Done returns to the same paired device',
+    (tester) async {
+      final model = _Offline();
+      final folder = Directory.systemTemp.createTempSync('uft-cancel-ui-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File(p.join(folder.path, 'sample.bin'))
+        ..writeAsBytesSync(Uint8List(600000));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ivoryTheme(Brightness.dark),
+          home: TransferPage(createModel: () => model),
+        ),
+      );
+      late StreamController<Object> wire;
+      String? marker;
+      await tester.runAsync(() async {
+        wire = StreamController<Object>();
+        final sending = Completer<void>();
+        final session = FileSession.dataChannel(
+          initiator: true,
+          peerName: 'Maple Phone',
+          messages: wire.stream,
+          send: (packet) async {
+            if (packet is String) {
+              final message = jsonDecode(packet) as Map<String, dynamic>;
+              if (message['op'] == 'offer') {
+                wire.add(
+                  jsonEncode({
+                    'id': message['id'],
+                    'op': 'accept',
+                    'batchCancel': true,
+                    'files': (message['files'] as Map).keys.toList(),
+                  }),
+                );
+              } else if (message['op'] == 'cancel') {
+                marker = packet;
+              }
+            } else if (!sending.isCompleted) {
+              sending.complete();
+            }
+          },
+          disconnect: () async {},
+        );
+        await model.attachChannel(session, 'original');
+        await model.selectFiles([file]);
+        await model.send();
+        await sending.future.timeout(const Duration(seconds: 5));
+      });
+      await tester.pump();
+      expect(model.bytes, greaterThan(0));
+      expect(find.text('Sending file'), findsOneWidget);
+      expectPeerOnly('Maple Phone', 'original');
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.text('Cancelling…'), findsOneWidget);
+      expect(model.paired, isTrue);
+      expect(model.canRetry, isFalse);
+      await tester.runAsync(() async {
+        wire.add(marker!);
+        for (var i = 0; i < 100 && !model.canRetry; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pump();
+      expect(find.text('Try again'), findsOneWidget);
+      expect(
+        find.text('Transfer cancelled. You’re still paired.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      expect(find.text('Choose files'), findsOneWidget);
+      expect(model.pair, 'original');
+      expectPeerOnly('Maple Phone', 'original');
+      expectNoHistory();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => wire.close());
+    },
+    timeout: const Timeout(Duration(seconds: 15)),
+  );
+
+  testWidgets(
+    'Cancel with a legacy peer keeps verified files accessible on home',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = mobile
@@ -77,6 +214,8 @@ void main() {
         ];
       session.report!(Phase.transferring, 5);
       await tester.pump();
+      expect(find.text('Receiving files'), findsOneWidget);
+      expectPeerOnly(null, 'sample');
       await tester.ensureVisible(find.text('Cancel'));
       expectNoHistory();
       await tester.tap(find.text('Cancel'));
@@ -96,6 +235,12 @@ void main() {
       expect(model.lastStop!.files.single, same(verified));
       expect(opened, isEmpty);
       await tester.ensureVisible(find.text('complete.txt'));
+      expect(
+        find.textContaining(
+          RegExp('Downloads|Files → Universal File Transfer'),
+        ),
+        findsOneWidget,
+      );
       await tester.pump();
       await tester.tap(find.text('complete.txt').hitTestable());
       for (var i = 0; i < 100 && opened.isEmpty; i++) {

@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:math' show pi;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'device_name.dart';
 import 'discovery.dart';
+import 'file_selection.dart';
+import 'internet.dart';
 import 'invitation.dart' show Expired;
 import 'ivory_palette.dart';
 import 'ivory_theme.dart';
@@ -26,11 +27,33 @@ void main() {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
     final license = await rootBundle.loadString('licenses/LocalSend.txt');
     yield LicenseEntryWithLineBreaks(['LocalSend'], '$notice\n\n$license');
+    yield LicenseEntryWithLineBreaks([
+      'Zstandard',
+    ], await rootBundle.loadString('licenses/Zstandard.txt'));
   });
-  runApp(const MainApp());
+  const endpoint = String.fromEnvironment(
+    'UFT_SIGNALING',
+    defaultValue: kReleaseMode
+        ? ''
+        : 'wss://uft-pairing-dev-281226.tojeevansingh.workers.dev',
+  );
+  final service = endpoint.isEmpty ? null : InternetPairing(endpoint);
+  runApp(
+    MainApp(
+      openRoom: service == null
+          ? null
+          : (ticket) async {
+              if (ticket == null &&
+                  (await Connectivity().checkConnectivity()).contains(
+                    ConnectivityResult.none,
+                  )) {
+                throw SignalingUnavailable();
+              }
+              return service.open(ticket);
+            },
+    ),
+  );
 }
-
-const _receivedBefore = 'Received earlier this session';
 
 bool get mobile =>
     defaultTargetPlatform == TargetPlatform.android ||
@@ -48,7 +71,8 @@ String amount(int value) {
 }
 
 class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+  const MainApp({super.key, this.openRoom});
+  final OpenRoom? openRoom;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Universal File Transfer',
@@ -61,7 +85,7 @@ class MainApp extends StatelessWidget {
       value: systemBars(Theme.of(context).colorScheme),
       child: child!,
     ),
-    home: const TransferPage(),
+    home: TransferPage(createModel: () => TransferPage._newModel(openRoom)),
   );
 }
 
@@ -70,10 +94,12 @@ class TransferPage extends StatefulWidget {
 
   final TransferModel Function() createModel;
 
-  static TransferModel _newModel() => TransferModel(
+  static TransferModel _newModel([OpenRoom? openRoom]) => TransferModel(
+    openRoom: openRoom,
     addresses: pairingAddresses,
     discovery: platformDiscovery(),
     names: DeviceNames(getApplicationSupportDirectory),
+    publish: publishReceivedFile,
   );
 
   @override
@@ -104,6 +130,14 @@ class _TransferPageState extends State<TransferPage> {
     if (picking) return;
     setState(() => picking = true);
     try {
+      await _reportPickerError(action);
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Future<void> _reportPickerError(Future<void> Function() action) async {
+    try {
       await action();
     } catch (e) {
       if (mounted) {
@@ -115,17 +149,13 @@ class _TransferPageState extends State<TransferPage> {
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => picking = false);
     }
   }
 
-  Future<void> _choose() async {
-    final files = await openFiles();
-    if (files.isNotEmpty && mounted) {
-      await model.selectFiles([for (final file in files) File(file.path)]);
-    }
-  }
+  // The model owns the selection lock. A peer offer can supersede a slow
+  // document read and must remain actionable while that read winds down.
+  Future<void> _choose() =>
+      _reportPickerError(() => model.chooseFiles(pickTransferFiles));
 
   Future<void> _rename() async {
     final current = model.deviceName!;
@@ -268,21 +298,25 @@ class _TransferPageState extends State<TransferPage> {
 
   Future<void> _save() async {
     final reviewed = model.items;
-    final Directory? selected;
-    if (Platform.isAndroid) {
-      // Only this subdirectory is exposed by the read-only viewer grant.
-      final support = await getApplicationSupportDirectory();
-      selected = await Directory(p.join(support.path, 'received')).create();
-    } else if (mobile) {
-      selected = await getApplicationDocumentsDirectory();
-    } else {
-      final path = await getDirectoryPath(confirmButtonText: 'Save here');
-      selected = path == null ? null : Directory(path);
+    bool current() =>
+        model.stage == Stage.review && identical(reviewed, model.items);
+    final Directory folder;
+    try {
+      folder = await receiveDirectory();
+    } on Exception {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Can’t access $defaultLocation. Check storage permissions and try again.',
+            ),
+          ),
+        );
+      }
+      return;
     }
-    // The sender can withdraw and replace the offer while a dialog is open.
-    if (selected != null && mounted && identical(reviewed, model.items)) {
-      await model.accept(selected);
-    }
+    // A slow system lookup or permission prompt can outlive the offer.
+    if (mounted && current()) await model.accept(folder);
   }
 
   Future<void> _reveal(List<File> files) async {
@@ -811,22 +845,22 @@ class _TransferPageState extends State<TransferPage> {
     final m = model;
     final send = m.sending;
     final stage = m.stage;
-    final progress = stage == Stage.transferring || stage == Stage.preparing;
+    final progress =
+        stage == Stage.transferring ||
+        stage == Stage.preparing ||
+        stage == Stage.staging;
+    final measured = progress && m.knownSize && m.size > 0;
     final done = stage == Stage.complete || stage == Stage.stopped;
     final batch = m.items.length > 1;
-    final role =
-        stage == Stage.paired || stage == Stage.waiting || m.items.isEmpty
-        ? 'Paired device'
-        : send
-        ? 'You are the sender'
-        : 'You are the receiver';
     final title = switch (stage) {
       Stage.home => 'Pair a device',
       Stage.paired => 'Device paired',
       Stage.waiting => 'Waiting for files',
-      Stage.ready => 'Ready to share?',
+      Stage.ready || Stage.offering => 'Ready to share?',
+      Stage.staging when m.items.isEmpty => 'Reading selection',
+      Stage.staging ||
       Stage.preparing => batch ? 'Preparing files' : 'Preparing file',
-      Stage.connecting => 'Checking local connection',
+      Stage.connecting => 'Connecting securely',
       Stage.review =>
         send
             ? 'Waiting for approval'
@@ -848,7 +882,8 @@ class _TransferPageState extends State<TransferPage> {
       Stage.stopped => 'Transfer stopped',
     };
     final detail = switch (stage) {
-      Stage.ready => 'Review your selection. The other device must accept before the transfer starts.',
+      Stage.ready || Stage.offering => 'Review your selection. The other device must accept before the transfer starts.',
+      Stage.staging => 'You can review your selection now. Nothing is shared until you tap Send.',
       Stage.paired =>
         m.paired
             ? 'Choose files here to send, or wait for the other device to send you files.'
@@ -858,8 +893,8 @@ class _TransferPageState extends State<TransferPage> {
         send
             ? 'The paired device is reviewing your selection.'
             : mobile
-            ? 'Only accepted files will be saved to this app’s documents.'
-            : 'Choose a destination for a new transfer folder.',
+            ? 'Photos and videos go to ${defaultTargetPlatform == TargetPlatform.iOS ? 'Photos' : 'Gallery'} when possible. Other files go to $defaultLocation. Files with the same name may be replaced.'
+            : 'Files go to Downloads and replace files with the same name.',
       Stage.complete || Stage.stopped => m.note,
       _ => 'Keep both devices connected and the app open.',
     };
@@ -875,10 +910,10 @@ class _TransferPageState extends State<TransferPage> {
       children: [
         if (!batch || done) ...[_symbol(symbol), const SizedBox(height: 16)],
         _heading(title),
-        if (m.pair.isNotEmpty && (!done || m.paired) && m.qr == null) ...[
+        if (m.peerName case final String name) ...[
           const SizedBox(height: 10),
           Text(
-            [role, ?m.peerName, m.pair].join('  •  '),
+            name,
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
@@ -919,11 +954,9 @@ class _TransferPageState extends State<TransferPage> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            amount(m.size),
+                            !m.knownSize ? 'Checking size…' : amount(m.size),
                             style: TextStyle(color: _colors.onSurfaceVariant),
                           ),
-                          if (!batch && m.receivedBefore(m.items.single))
-                            const Text(_receivedBefore),
                         ],
                       ),
                     ),
@@ -936,20 +969,19 @@ class _TransferPageState extends State<TransferPage> {
             stage == Stage.connecting ||
             stage == Stage.verifying) ...[
           const SizedBox(height: 18),
-          if ((progress && m.size > 0) ||
-              !MediaQuery.disableAnimationsOf(context))
+          if (measured || !MediaQuery.disableAnimationsOf(context))
             LinearProgressIndicator(
-              value: progress && m.size > 0
-                  ? (m.bytes / m.size).clamp(0, 1)
-                  : null,
+              value: measured ? (m.bytes / m.size).clamp(0, 1) : null,
               minHeight: 8,
               borderRadius: BorderRadius.circular(12),
               semanticsLabel: title,
             ),
-          if (progress) ...[
+          if (progress && (m.knownSize || m.bytes > 0)) ...[
             const SizedBox(height: 12),
             Text(
-              '${amount(m.bytes)} of ${amount(m.size)}${stage == Stage.transferring ? '  •  ${amount(m.speed.round())}/s' : ''}',
+              m.knownSize
+                  ? '${amount(m.bytes)} of ${amount(m.size)}${stage == Stage.transferring ? '  •  ${amount(m.speed.round())}/s' : ''}'
+                  : '${amount(m.bytes)} prepared',
               textAlign: TextAlign.center,
             ),
           ],
@@ -1005,7 +1037,9 @@ class _TransferPageState extends State<TransferPage> {
             p.basename(file.path),
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          subtitle: Text(size == null ? 'Saved' : 'Saved  •  ${amount(size)}'),
+          subtitle: Text(
+            'Saved to ${savedLocation(file)}${size == null ? '' : '  •  ${amount(size)}'}',
+          ),
           trailing: identical(opening, file)
               ? const SizedBox.square(
                   dimension: 20,
@@ -1039,12 +1073,12 @@ class _TransferPageState extends State<TransferPage> {
       style: const TextStyle(fontWeight: FontWeight.w600),
     );
     final details = Text(
-      !item.selected && !selectable
+      !item.knownSize
+          ? 'Checking size…'
+          : !item.selected && !selectable
           ? 'Skipped'
           : m.stage == Stage.transferring
           ? '${amount(item.bytes)} of ${amount(item.size)}'
-          : m.receivedBefore(item)
-          ? '${amount(item.size)}  •  $_receivedBefore'
           : amount(item.size),
     );
     return Padding(
@@ -1123,17 +1157,20 @@ class _TransferPageState extends State<TransferPage> {
             action(
               'Choose files',
               Icons.file_open_outlined,
-              () => _pick(_choose),
+              m.choosingFiles ? null : _choose,
             ),
-          if (stage == Stage.ready && m.pair.isNotEmpty)
+          if ((stage == Stage.ready ||
+                  stage == Stage.staging ||
+                  stage == Stage.offering) &&
+              m.pair.isNotEmpty)
             action(
               batch ? 'Send files' : 'Send file',
               Icons.send_outlined,
-              m.send,
+              stage == Stage.ready ? m.send : null,
             ),
           if (stage == Stage.review && !send) ...[
             action(
-              mobile ? 'Accept and save' : 'Accept and choose folder',
+              'Accept',
               Icons.download_rounded,
               m.selected.isEmpty ? null : () => _pick(_save),
             ),
@@ -1153,8 +1190,18 @@ class _TransferPageState extends State<TransferPage> {
             TextButton(onPressed: guard(m.reset), child: const Text('Done')),
           ] else if (stage != Stage.home && (stage != Stage.review || send))
             TextButton(
-              onPressed: guard(() => m.stop()),
-              child: Text(stage == Stage.paired ? 'Disconnect' : 'Cancel'),
+              onPressed: m.cancelling || m.confirming
+                  ? null
+                  : guard(() => m.stop()),
+              child: Text(
+                m.cancelling
+                    ? 'Cancelling…'
+                    : m.confirming
+                    ? 'Confirming…'
+                    : stage == Stage.paired
+                    ? 'Disconnect'
+                    : 'Cancel',
+              ),
             ),
         ],
         if (mobile) ...[const SizedBox(height: 12), _encrypted()],

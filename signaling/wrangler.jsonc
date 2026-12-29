@@ -1,0 +1,14 @@
+{
+  "name": "uft-pairing-dev-281226",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Room"]}],
+  "durable_objects": {"bindings": [{"name":"ROOMS","class_name":"Room"}]},
+  "ratelimits": [
+    {"name":"CLIENTS","namespace_id":"28122601","simple":{"limit":60,"period":60}},
+    {"name":"TRAFFIC","namespace_id":"28122602","simple":{"limit":600,"period":60}}
+  ]
+}

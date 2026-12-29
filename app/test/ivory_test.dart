@@ -254,6 +254,7 @@ void main() {
       model.selectedPeer = 'Test phone';
       await redraw(tester);
       expect(find.text('Compare pairing codes'), findsOneWidget);
+      expect(find.text('SAMPLE'), findsOneWidget);
       expect(find.text('Cancel').hitTestable(), findsOneWidget);
       expect(find.text('Allow'), findsNothing);
       expect(find.text('Decline'), findsNothing);
@@ -280,7 +281,7 @@ void main() {
       );
     await redraw(tester);
     expect(find.text('Choose files to save'), findsOneWidget);
-    final accept = find.text('Accept and save');
+    final accept = find.text('Accept');
     final button = find.ancestor(
       of: accept,
       matching: find.byWidgetPredicate((w) => w is FilledButton),
