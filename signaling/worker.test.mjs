@@ -18,7 +18,8 @@ const headers = {Upgrade:'websocket','CF-Connecting-IP':'192.0.2.11'}
 test('production config isolates native rooms and admission on global-send',()=>{
   const config=JSON.parse(readFileSync(new URL('wrangler.jsonc',import.meta.url),'utf8'))
   assert.equal(config.name,'global-send')
-  assert.equal(config.workers_dev,true)
+  assert.equal(config.workers_dev,false)
+  assert.deepEqual(config.routes,[{pattern:'globalsend.jeero.one',custom_domain:true}])
   assert.equal(config.preview_urls,false)
   assert.equal(config.observability.enabled,false)
   assert.deepEqual(config.migrations.flatMap(m=>m.new_sqlite_classes),['Room','Admission'])

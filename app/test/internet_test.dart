@@ -46,7 +46,7 @@ void main() {
         String.fromEnvironment('UFT_SIGNALING') == '';
     expect(
       signalingOrigin,
-      disabled ? '' : 'wss://global-send.tojeevansingh.workers.dev',
+      disabled ? '' : 'wss://globalsend.jeero.one',
     );
   });
 

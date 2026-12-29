@@ -12,7 +12,7 @@ import 'session_channel.dart';
 
 const signalingOrigin = String.fromEnvironment(
   'UFT_SIGNALING',
-  defaultValue: 'wss://global-send.tojeevansingh.workers.dev',
+  defaultValue: 'wss://globalsend.jeero.one',
 );
 
 class SignalingUnavailable implements Exception {}

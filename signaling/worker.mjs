@@ -1,4 +1,6 @@
-// Native signaling only. The Jeerovan website keeps its own v1 Worker.
+// The Jeerovan website keeps its own v1 Worker.
+import {siteResponse} from './site.mjs'
+
 const lifetime = 300_000
 const negotiation = 40_000
 const maxNegotiation = 90_000
@@ -61,6 +63,10 @@ export class Admission {
 export default {
   async fetch(request, env, ctx) {
     const {pathname, search} = new URL(request.url)
+    if (!request.headers.has('Upgrade') && (request.method === 'GET' || request.method === 'HEAD')) {
+      const page = siteResponse(pathname, request.method)
+      if (page) return page
+    }
     if (request.headers.has('Origin')) return deny(403)
     if (search || request.method !== 'GET' ||
         request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return deny(400)

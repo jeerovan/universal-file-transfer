@@ -1,12 +1,24 @@
-# GlobalSend production signaling
+# GlobalSend website and production signaling
 
-The `global-send` Cloudflare Worker serves native GlobalSend clients. The Jeerovan website uses its own v1 Worker. Keep the website configuration, browser protocol and deployments separate.
+The `global-send` Cloudflare Worker serves the public [GlobalSend site](https://globalsend.jeero.one/) and native GlobalSend clients. The Jeerovan website uses its own v1 Worker. Keep its configuration, browser protocol and deployments separate.
+
+## Public pages
+
+The homepage and privacy policy are script-free. Keep `no-transform` on their HTML responses to prevent automatic analytics injection on the custom domain. After deployment, compare the decoded GET bodies at `/`, `/privacy` and `/privacy/` with the Worker output and repeat the requests. Check HEAD responses and browser console errors too. A browser can block an injected script even when the page looks correct.
+
+Ordinary GET and HEAD requests for `/`, `/privacy` and `/privacy/` return HTML from `site.mjs`. Use [the canonical privacy URL](https://globalsend.jeero.one/privacy) in store listings. The pages require no pairing credentials, room allocation or rate-limit bindings. Requests with an Upgrade header always go through the native checks. Wrangler serves the style sheet and SVGs from `public/` and routes `/v2/*` to the Worker first. Keep this folder limited to intentionally public assets.
+
+Windows and Linux link to [GitHub Releases](https://github.com/jeerovan/universal-file-transfer/releases). Update the upcoming store entries once the listings are published. Review the policy when the app changes data handling, providers, permissions or storage. The globe illustration uses [public-domain Natural Earth land outlines](https://www.naturalearthdata.com/about/terms-of-use/).
+
+From the repository root, use `wrangler dev --local --config signaling/wrangler.jsonc` for a local preview. Check both pages and a native create/join sequence before and after a production update. Use `wrangler deploy --dry-run --config signaling/wrangler.jsonc` to inspect the bundle. Keep the previous deployment version available for rollback. Use `wrangler rollback <version> --config signaling/wrangler.jsonc` if the rollout breaks pairing. Rolling back to a version without the site will also remove the public pages.
 
 ## Routing
 
 A build chooses its own trusted origin. The QR carries a room ID and join capability in addition to its independent random invitation secret. It cannot redirect a peer to another Worker. A usable LAN QR is available before signaling and survives a service outage. Prefer pinned HTTPS. Only ordinary network unreachability or missing LAN endpoints allow WebRTC fallback. A rejected certificate, invalid invitation or rejected pairing ends that attempt.
 
-All app builds default to `wss://global-send.tojeevansingh.workers.dev`. Use this Worker for every live signaling test through release. Update both devices before pairing. An older build may still use the retired development address. Only explicitly LAN-only builds pass `--dart-define=UFT_SIGNALING=`.
+All app builds default to `wss://globalsend.jeero.one`. The custom domain serves both HTTPS and WebSocket requests. Keep `workers_dev` and `preview_urls` disabled in `wrangler.jsonc` on every deploy. Use the custom domain for all live tests. Only explicitly LAN-only builds pass `--dart-define=UFT_SIGNALING=`.
+
+The 0.1.0 binaries contain the retired hostname. Update both devices for internet pairing. Existing LAN transfers still work offline. A server change cannot update the origin built into an installed app.
 
 ## Contract
 
@@ -40,7 +52,7 @@ The v2 migration adds the SQLite-backed coordinator and leaves existing Room obj
 From the repository root, check the contract with offline, synthetic fixtures. This requires Node with `node:sqlite` (tested with Node 26).
 
 ```sh
-node --test signaling/worker.test.mjs
+node --test signaling/worker.test.mjs signaling/site.test.mjs
 ```
 
 From `app/`, run the Windows test without an endpoint override. Two native peers in one process negotiate through the live GlobalSend Worker and use direct WebRTC without LAN endpoints. This exercises consent, cancellation and byte verification in both directions. It cannot establish whether two independent NATs permit a direct path.

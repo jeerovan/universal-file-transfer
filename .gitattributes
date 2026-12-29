@@ -1,6 +1,7 @@
 * text=auto
 *.png binary
 *.ico binary
+*.sh text eol=lf
 
 # Preserve upstream bytes even on checkouts with automatic CRLF conversion.
 references/jeerovan-v1/** -text

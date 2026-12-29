@@ -1,5 +1,7 @@
 # GlobalSend
 
+[Website](https://globalsend.jeero.one/) · [Windows and Linux downloads](https://github.com/jeerovan/universal-file-transfer/releases) · [Privacy policy](https://globalsend.jeero.one/privacy)
+
 Pair once to transfer files directly between devices. Use HTTPS on a reachable local network, direct WebRTC across networks, and clear hotspot instructions when neither works. File contents never go through an application relay.
 
 **Project state · 29 December 2026**

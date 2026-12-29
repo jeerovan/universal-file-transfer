@@ -22,7 +22,7 @@ Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can a
 
 ### Internet pairing
 
-Debug, profile and release builds use [GlobalSend signaling](../signaling/README.md) at `wss://global-send.tojeevansingh.workers.dev`. While the pairing screen is open the app can create a temporary room. Use that same service for every live test through release. For a LAN-only build, pass `--dart-define=UFT_SIGNALING=`.
+Debug, profile and release builds use [GlobalSend signaling](../signaling/README.md) at `wss://globalsend.jeero.one`. While the pairing screen is open the app can create a temporary room. Use that same service for every live test through release. For a LAN-only build, pass `--dart-define=UFT_SIGNALING=`.
 
 Wait for **Local network or internet** or **Internet** before sharing a QR across networks. Treat the image as a one-time password and send it privately. **Local network** works while offline or while the room is being created. Use **Scan QR** on a phone or **Scan QR from file** on either platform. Both devices must use compatible native builds. The website retains its own pairing format.
 
@@ -79,6 +79,37 @@ Flutter follows the system appearance with the color roles in `lib/ivory_theme.d
 The [light](../docs/mobile-ivory-light.png) and [dark](../docs/mobile-ivory-dark.png) phone previews use a 390 × 844 Flutter layout on the Windows test engine. To generate the previews, set `UFT_PHONE_PREVIEWS` to an existing output directory and `UFT_PREVIEW_FILE` to a desktop PNG path. Run `flutter test --no-pub -d windows integration_test/preview_test.dart`. The test checks that the rendered code decodes to a non-pairing sample before saving the images.
 
 ![Windows pairing screen with a non-pairing sample code](../docs/desktop-preview.png)
+
+## Package the x64 desktop release
+
+Start in `app/` on each build host. Use a clean release tree for the intended revision, run the checks below, then package it. The scripts consume the existing bundle and write to `app/build/distributions/` relative to the repository root. Both package names use `0.1.1` for app version `0.1.1+2`. Update both scripts and the installer version fields together when cutting a new version. Copy verified artifacts out of `app/build/` before running `flutter clean`.
+
+### Windows installer
+
+Use an x64 Visual Studio 2022 developer PowerShell with the C++ tools, the x64 VC143 redistributable files and [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.1. From a developer shell with `VCToolsRedistDir` set, run
+
+```powershell
+flutter build windows --release
+if ($LASTEXITCODE) { throw 'Windows build failed' }
+$crt = Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT'
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVCRedistDir=$crt" windows\GlobalSend.iss
+if ($LASTEXITCODE) { throw 'Installer build failed' }
+```
+
+The per-user installer targets Windows 10 or later with x64 support. It installs the Flutter runner, plugins and data alongside the x64 Microsoft redistributables `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`. Use the redistributable folder from the build toolset. Verify Microsoft signatures, inspect the native imports and check the running app loads these DLLs from the install directory. Recheck on a clean Windows 10 x64 machine before public distribution.
+
+### Linux AppImage
+
+Use an x86-64 Linux host with Flutter's Linux build dependencies, Bash, binutils, coreutils and desktop-file-utils. Obtain the x86-64 [appimagetool](https://github.com/AppImage/appimagetool/releases) and [type 2 runtime](https://github.com/AppImage/type2-runtime/releases) in a local tools directory. Verify their release checksums and make appimagetool executable. With the tools in `$HOME/packaging-tools`, run
+
+```bash
+flutter build linux --release &&
+APPIMAGETOOL="$HOME/packaging-tools/appimagetool-x86_64.AppImage" \
+APPIMAGE_RUNTIME="$HOME/packaging-tools/runtime-x86_64" \
+APPIMAGE_EXTRACT_AND_RUN=1 bash linux/build-appimage.sh
+```
+
+The AppImage includes the release bundle and uses the host's system libraries, including GTK. Test on each intended distribution. After downloading, run `chmod +x GlobalSend-0.1.1-Linux-x86_64.AppImage`, then launch it. Where FUSE mounting is unavailable, try `./GlobalSend-0.1.1-Linux-x86_64.AppImage --appimage-extract-and-run`.
 
 ## Checks
 

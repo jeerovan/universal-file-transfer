@@ -337,6 +337,28 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 - [ ] **RTC-04** Check mobile-data-only QR creation, live network switching, loss and renewal of an internet-only invitation on physical devices. Repeat offline LAN and hotspot checks with the internet-enabled builds.
 - [ ] **RTC-05** Confirm a direct transfer between separate physical networks and the failure message on a restrictive network. Record selected candidate types without network addresses. No TURN provisioning. Complete the remaining failure and platform matrix before release.
 
+### GS-DOMAIN-1 production hostname
+
+Follow GS-SITE-1 by serving public pages and native v2 signaling through `globalsend.jeero.one`. Keep Worker and preview subdomains disabled in Wrangler. The custom domain was already serving requests and the old address returned 404 before the source change. The 0.1.0 clients contain that old address and require a client update for Internet pairing. LAN-only operation and Jeerovan v1 remain independent.
+
+GS-EDGE-1 closed a production-only difference spotted during rollout. Cloudflare added an analytics script to the HTML, which the existing content security policy blocked. The public responses now include `Cache-Control: public, max-age=300, no-transform`. A regression test covers the header and the full security policy across GET and HEAD, including query strings.
+
+On 2026-12-29, Worker version `d5614188-0d23-4a30-a9ef-7cd66fcd6132` received 100% of production traffic. Both public pages and the trailing-slash policy URL matched the local HTML on fresh and repeated requests. Seven browser layouts passed without external scripts. The former Worker address returned HTTP 404. Native room creation and authenticated join passed. Two Windows test peers used the production service for signaling, then transferred selected files directly in both directions. Consent, cancellation from either end, retry on the same peers and SHA-256 checks passed.
+
+The 0.1.1+2 builds embed `wss://globalsend.jeero.one`. Local upgrades from 0.1.0 passed on Windows x64, Debian x86_64 and the Samsung A30. Both desktop installations opened from the existing launchers and showed internet pairing. The installed Windows payload matched all 27 expected files, including the three signed Microsoft runtimes. The installed AppImage and APK matched their respective SHA-256 digests. The A30 was asleep during the in-place update and retained its original installation record. Its local APK uses the development signing key. The owner will publish the desktop packages on GitHub.
+
+For Android release builds, run `flutter build apk --release --target-platform android-arm64` with normal plugin generation. Using `--no-pub` after Flutter tests reproduced the stale test-only plugin registration documented below. Two consecutive standard release builds produced identical APKs.
+
+### GS-SITE-1 GlobalSend website
+
+The public site and [privacy policy](https://globalsend.jeero.one/privacy) share the `global-send` origin with native pairing. GS-PROD-1 is the prerequisite. The prior Worker returned HTTP 400 for both public paths. Keep the Jeerovan v1 deployment, native room behavior, migrations and admission limits unchanged.
+
+The site lists Android, iOS and macOS as coming soon. Windows and Linux go to GitHub Releases. The privacy contact uses the public GitHub issue tracker with a warning to keep personal information out of posts. Revisit contact details and store links when available.
+
+**Deployed and verified on 29 December 2026.** Cloudflare reported 100% of traffic on version `17ebe0d2-63dd-40d9-89f2-52998e52f263`. The prior version for rollback is `6ecbcd81-e199-4b66-b715-6908b2a0b6dc`. The live homepage, both policy URLs and three assets matched the reviewed bytes. Two native clients completed the authenticated v2 create and join sequence. This was a pairing check without a file transfer.
+
+All 22 Worker tests, two independent challenge tests and eight local verification cases passed. Initial browser probes flagged an incomplete image and canceled favicon requests during rapid navigation. Waiting for each page to settle and checking image decoding on every page passed seven Edge layouts at 320–1,400 pixels in light and dark modes. Keep these checks when changing the branding or routes. The three production checks passed independent evidence review. Local receipts under `app/build/gs-site1/` include the original reports, baseline, candidate audit `787926cd58493734bd9398582ad612ebb1a9b3d1df8dcb1537b95632d0394ab8` and production results. Store-listing setup and in-app links remain separate from the website deployment.
+
 ### GS-PROD-1 production rollout
 
 Cloudflare activated version `6ecbcd81-e199-4b66-b715-6908b2a0b6dc` at 100% with dedicated Room and Admission namespaces, and CLIENTS and TRAFFIC limits. After the first live native pass, Wrangler deleted `uft-pairing-dev-281226`. Inventory confirmed its absence and the unchanged production version. The Windows test passed again without an endpoint override, including consent, both directions, cancellation and retry. Both peers ran on one PC. RTC-04 and RTC-05 remain separate physical network checks. Older devices must update their app to pair over the internet. Keep future rollbacks and tests on `global-send`.
@@ -494,6 +516,48 @@ The initial source snapshot for `locate-291226` is `c2ddfa07875a12d65987625ed750
 All 15 local cases passed independent review in `app/build/locate-291226/review/`. Review digest `42e51912ee84d321c7dd7287f6fa1b5e2dad3f140ac2d84c91e50c5149de0e92` covers the component checks. The final diff has SHA-256 `daff76ee41ccb60ee2711d2fcbe83b3f8e5c94c5349aa5072187038dc3524f0d`. The installation checks are separate. The local review does not establish recovery of earlier data or authorize a production release.
 
 ## 4 · Platform confidence
+
+### GS-STABLE-1 desktop release
+
+Built and installed [GlobalSend 0.1.0](../app/README.md#package-the-x64-desktop-release) from the verified `0.1.0+1` x64 release bundles at `51d8881`. The two unsigned packages and `GlobalSend-0.1.0-SHA256SUMS.txt` are in the ignored top-level `dist/` directory. The existing A30 app matched the production arm64 APK. No Worker changes or publication were made.
+
+| Installed target | Verification | Package SHA-256 |
+|---|---|---|
+| Windows 11 build 26300 | The Start menu shortcut now launches the installed app. All 24 release files and three signed Microsoft runtime DLLs matched the source manifest after installation and reinstallation. The running process loaded all three locally. | `ec56d818b7cb1006f84cc8dea1a219bc6d458024b7e2bc67384595dcc1172aa0` |
+| Debian 12.15 | Stopped the old build-tree instance. The desktop entry launches the installed AppImage under `~/.local/opt/GlobalSend/`. One running instance matched the image and the 22-file Linux manifest. | `a430d3e6da0c05dee3d182e178b424bcd3589b9fefa7a335f20e5aaa246e3ef4` |
+
+The installed apps used their normal file pickers, offers and acceptance screens. Each sender confirmed completion. Each receiver saved one file with the source size and independently verified SHA-256.
+
+| Production test | Route and pairing | Bytes | SHA-256 |
+|---|---|---:|---|
+| GS-STABLE-I01 · Windows → Debian | LAN HTTPS, Nearby devices and matching-code approval | 246,783 | `0156bccb303ec4c308e249f04dc7f9d25fc111381e594a9d76b08a507d078dd6` |
+| win-a30-live · Windows → A30 | Direct WebRTC, fresh phone QR and production signaling | 253,901 | `e53e2ca359e2897c8ec364051e757f4cd9782ae23fd88192e580711171f64b85` |
+| deb-a30-live · A30 → Debian | Direct WebRTC, fresh phone QR and production signaling | 179,371 | `e10805ada3e4a60b1cf9dc5d5975d0b8c5970a020707f9a02f073259ddb718f0` |
+
+The A30 had a validated mobile route and Wi-Fi off for both WebRTC transfers. Both desktops imported the QR from a temporary file. On Debian the ordinary display's file chooser lacked keyboard focus, so the phone test ran the installed desktop entry in Xvfb with the same user and home directory. Injected taps on Android document rows did not stage the file. The existing Android picker test's focused D-pad selection worked. Physical picker taps and camera scanning were outside this check. Test files were removed and GlobalSend returned to pairing on the normal desktops and phone.
+
+Keep the release claim scoped to these two x64 desktop targets. Windows 10, Ubuntu, Fedora and clean-machine compatibility remain unverified. Retest any signed or rebuilt package. Retain the Inno version check that only trims trailing spaces and rejects plain and padded beta labels. For Windows delivery compare the expanded application manifest with the signed DLLs and release files. Verify the installer hash separately.
+
+**Local verification passed.** The ignored `app/build/gs-stable1/` directory contains the original investigation, blind review and challenge reports (SHA-256 prefixes `478340180ecd`, `8598115a62eb` and `c64fec669cdd`), the six checks in `candidate/`, the `delivery-win/` and `delivery-deb/` receipts and `cleanup.txt`. The independent audit accepted the local scope under digest `85da12b541095ada5eaaa1dcc3c660f210cab13bb6ebfb30f87c9905c82bdae7`.
+
+### GS-PACK-1 beta verification
+
+The first unsigned local beta `0.1.0-beta.1` used the verified x64 release bundles at `51d8881`. The initial check found neither installer nor AppImage. Both scripts now live under their platform directories as requested.
+
+| Local check | Observed result | Package SHA-256 |
+|---|---|---|
+| Windows 11 build 26300 · GS-PACK-I01, win-setup-payload, GS-PACK-T01, win-local-install | Installed all 24 files from the verified ZIP. All 13 PE inputs were AMD64. The responsive test process loaded three signed VC143 runtime DLLs from the app directory. Same-version reinstall and uninstall passed with existing shortcuts preserved. | `46624529c37503a428699113607f0081fb28b057bf319a9c8e69a129b09f6b02` |
+| Debian 12.15 · GS-PACK-I02, linux-appimage-layout, GS-PACK-T02, linux-local-launch | All 22 files matched the tarball. Desktop entry, icon and libraries resolved. The GlobalSend window opened in normal and extraction modes under Xvfb. | `df21fc8ef6838311e3a0533bc8bdb754bbe0609212ffad7a515882aa1bb31957` |
+
+Keep the packaging regressions in the next verification cycle. With a private build umask, check that the launcher remains executable and the data and metadata remain readable. With a previous AppImage present, omit either Flutter library or the type 2 runtime marker. All three originally reached staging. They now fail before staging and leave the prior image intact. The ten negative fixtures used simulated architecture results. The final image checks used native Linux tools.
+
+Local records are under the ignored `app/build/gs-rc1/` directory. The original investigation, blind review and challenge reports have SHA-256 prefixes `315425f5efe9`, `078c1080b5fb` and `b97f377fc679`. The superseded preflight is retained. Use `candidate/` for the eight-case verification and review. The AppImage build used appimagetool `e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03` and runtime `617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`. Optional AppStream metadata remains absent.
+
+**Local packaging passed independent review.** The auditor accepted the eight cases under review digest `caa0bf490826637d48e97ff2ab735b657e0c002160da5d06a6d3b5da8576f8b5`. The first Windows probe could not find the hidden window through the visible-window API. The corrected test checked the title and responsiveness of the exact process, then closed it normally. The Debian runs shared a temporary home across two virtual displays. Both packages and `SHA256SUMS.txt` were copied to the ignored top-level `dist/` directory and rechecked.
+
+The beta pass tested local startup and file layout. GS-STABLE-1 above supersedes the beta for Windows 11 and Debian 12 and records the installed transfer checks.
+
+### Cross-platform transfer checks
 
 | Pair | What to verify |
 |---|---|

@@ -61,7 +61,7 @@ void main() {
     'Direct WebRTC after native room pairing transfers approved files both ways',
     (tester) async {
       await tester.pumpWidget(const SizedBox());
-      expect(signalingOrigin, 'wss://global-send.tojeevansingh.workers.dev');
+      expect(signalingOrigin, 'wss://globalsend.jeero.one');
       final peers = <RTCPeerConnection>[];
       final service = InternetPairing(
         signalingOrigin,
