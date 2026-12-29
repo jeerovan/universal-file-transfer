@@ -10,14 +10,25 @@ import 'package:universal_file_transfer/discovery.dart';
 import 'package:universal_file_transfer/invitation.dart';
 
 void main() {
-  test('no Wi-Fi link opens no discovery sockets or multicast lock', () {
+  test('a second LAN cannot replace a fresh route during selection', () {
+    final wifi = WifiPeer(('192.168.20.3', 5000), 'pin', 'linux');
+    final wired = WifiPeer(('10.4.1.8', 6000), 'pin', 'linux');
+    final discovery = WifiDiscovery(readLinks: () async => []);
+    discovery.observe(wifi, Duration.zero);
+    discovery.observe(wired, const Duration(seconds: 1));
+    expect(discovery.peers.single, same(wifi));
+    discovery.observe(wired, const Duration(seconds: 6));
+    expect(discovery.peers.single, same(wired));
+  });
+
+  test('no local link opens no discovery sockets or multicast lock', () {
     fakeAsync((clock) {
       var checks = 0;
       var locks = 0;
       final service = WifiDiscovery(
-        readLink: () async {
+        readLinks: () async {
           checks++;
-          return null;
+          return [];
         },
         setListening: (_) async => locks++,
       );

@@ -13,9 +13,11 @@ import 'package:universal_file_transfer/transfer_model.dart';
 import 'package:universal_file_transfer/wifi.dart';
 
 class _Offline extends TransferModel {
-  _Offline() : super(discovery: platformDiscovery(), addresses: () async => []);
+  _Offline({this.network = const Stream.empty()})
+    : super(discovery: platformDiscovery(), addresses: () async => []);
+  final Stream<void> network;
   @override
-  void start(Stream<void> changes) => super.start(const Stream.empty());
+  void start(Stream<void> changes) => super.start(network);
   @override
   String get deviceName => 'Test device';
 }
@@ -172,7 +174,9 @@ void main() {
           ? const Size(360, 740)
           : const Size(850, 720);
       addTearDown(tester.view.reset);
-      final model = _Offline();
+      final changes = StreamController<void>.broadcast(sync: true);
+      addTearDown(changes.close);
+      final model = _Offline(network: changes.stream);
       final folder = Directory.systemTemp.createTempSync('uft-home-');
       addTearDown(() => folder.deleteSync(recursive: true));
       final verified = File(p.join(folder.path, 'complete.txt'))
@@ -225,6 +229,11 @@ void main() {
       expect(find.text('Done'), findsNothing);
       expect(find.text('Transfer stopped'), findsNothing);
       expect(find.text('Transfer cancelled.'), findsOneWidget);
+      changes.add(null);
+      // An unrelated QR refresh can supersede the debounced network refresh.
+      unawaited(model.refresh());
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(find.text('Transfer cancelled.'), findsNothing);
       expect(find.text('Turn on a Wi-Fi hotspot'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
       expect(find.text(mobile ? 'Scan QR' : 'Nearby devices'), findsOneWidget);
@@ -234,7 +243,15 @@ void main() {
       expect(find.text('unfinished.txt'), findsNothing);
       expect(model.lastStop!.files.single, same(verified));
       expect(opened, isEmpty);
-      await tester.ensureVisible(find.text('complete.txt'));
+      if (mobile) {
+        await tester.scrollUntilVisible(
+          find.text('complete.txt'),
+          220,
+          scrollable: find.byType(Scrollable).first,
+        );
+      } else {
+        await tester.ensureVisible(find.text('complete.txt'));
+      }
       expect(
         find.textContaining(RegExp('Downloads|Files → GlobalSend')),
         findsOneWidget,

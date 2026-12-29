@@ -337,6 +337,45 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 - [ ] **RTC-04** Check mobile-data-only QR creation, live network switching, loss and renewal of an internet-only invitation on physical devices. Repeat offline LAN and hotspot checks with the internet-enabled builds.
 - [ ] **RTC-05** Confirm a direct transfer between separate physical networks and the failure message on a restrictive network. Record selected candidate types without network addresses. No TURN provisioning. Complete the remaining failure and platform matrix before release.
 
+### GS-JOIN-1 six-word pairing and wired discovery
+
+Implements PAIR-02 and PAIR-WORDS on top of GS-DOMAIN-1. The home screen shows network availability and time remaining above the QR. A live, compatible internet room adds six words. Typing the full words or their four-letter shortcuts selects the same one-use invitation. Short words are entered in full. A local QR and Nearby continue working without signaling. Phones and tablets retain the camera button. Desktop discovery accepts both Wi-Fi and Ethernet and still requires confirmation on the other device.
+
+Local verification on 2026-12-29 passed 251 Flutter tests, static analysis, 25 Worker tests, concurrent QR and word claims, and delayed room cleanup. Temporary Windows and Debian peers each exercised the native discovery list and pinned HTTPS over Wi-Fi with signaling disabled. A Windows test also submitted words through the form to a matching local peer. With a loopback Worker, Windows WebRTC peers joined by QR and by word shortcuts. Both cases verified consent, selection, transfers in both directions, cancellation from either side, retry on the same peers and SHA-256. The three documentation previews decoded to a non-pairing sample. The Android ARM64 release compiled locally.
+
+The `global-send` production Worker received 100% of traffic on version `b6e232f3-320a-464a-9154-6accef5539d0`. A legacy v2 create and join passed. Temporary Windows peers used the default production address to join by QR and by word shortcuts, then completed the same two-way WebRTC transfer, cancellation, retry and integrity checks. Initial page probes saw a mix of old and new HTML during rollout. Repeating the same requests returned the reviewed HTML and assets, including both privacy URLs, with the expected headers. The retired hostname returned 404.
+
+Hardware follow-up remains open. Both test machines used Wi-Fi. Simulated links covered private Ethernet subnets, simultaneous adapters, removal, fallback and return. Check physical wired discovery and cable removal, then repeat on Apple hardware and the A30 before shipping the client update. All five Android document-copy unit tests passed.
+
+#### GS-NET-1 invitation visibility and session messages
+
+PAIR-WORDS and the return-to-pairing flow share the invitation lifecycle. The countdown hides the words, input and Join together at expiry, during renewal and on network loss. An available local QR and Nearby discovery continue independently. The keyboard closes when entry is unavailable. An unfinished draft can be resumed when the words return.
+
+Network events retire the previous session message before the delayed listener restart. The LAN address poll and signaling fallback also cover changes without a platform event. A routine QR renewal keeps the message. A newer failure supersedes it, and saved files remain accessible until another pairing attempt.
+
+Local checks passed on 2026-12-29. The 253 Flutter tests included offline startup, recovery, signaling loss and the overlap between QR renewal and a network event. When expiry coincides with LAN loss, the replacement listener detects the missing network even if expiry won the race with polling. Tests also covered retaining verified files and keeping a newer error if a delayed refresh is pending. Dart analysis was clean. The Windows test app paired through Nearby with signaling disabled and through typed words with an online invitation. Both paths exercised pinned HTTPS. Physical network switching remains a device check.
+
+#### GS-NET-UPDATE local test installations
+
+On 2026-12-29, Windows and the A30 received GS-NET-1 in place, still at 0.1.1+2. These builds supersede their GS-JOIN-UPDATE entries below. Debian stayed on the earlier build.
+
+| Device | Installed SHA-256 prefix | Observed after update |
+| --- | --- | --- |
+| Windows | 25-file manifest `3311cb8d709d` | The Start menu opened one responsive instance. Internet pairing showed Join and Nearby without the shortcut hint. All three bundled Microsoft runtimes loaded. |
+| A30 | ARM64 APK `eddb5f0e347e` | The signing certificate, first-install record and launcher were unchanged. The phone was asleep, so startup remains unverified. |
+
+#### GS-JOIN-UPDATE local test installations
+
+On 2026-12-29, the A30, Windows and Debian received in-place test builds with the existing 0.1.1+2 version. The published downloads are unchanged. Identify the test builds by the first 12 characters of their SHA-256 digests.
+
+| Device | Verified payload | Observed after update |
+| --- | --- | --- |
+| A30 | ARM64 APK `0926baf2b092` | Original install record and launcher preserved. Phone asleep, opening deferred. |
+| Windows | 25-file manifest `e43d1fb1606d` | Start menu opened one responsive instance with Join, Nearby and internet. All three app-local Microsoft runtimes loaded. |
+| Debian | x86_64 AppImage `11924ceda360` | Desktop launcher opened one instance with Join and internet. Running executable and Dart library matched the build. |
+
+The first Debian preflight stopped before replacing any files because the expected digest was missing from the test helper. The local copy matched the Debian build, and repeating the guarded update with the verified digest succeeded. Manual pairing between the three installed builds remains to be tested.
+
 ### GS-DOMAIN-1 production hostname
 
 Follow GS-SITE-1 by serving public pages and native v2 signaling through `globalsend.jeero.one`. Keep Worker and preview subdomains disabled in Wrangler. The custom domain was already serving requests and the old address returned 404 before the source change. The 0.1.0 clients contain that old address and require a client update for Internet pairing. LAN-only operation and Jeerovan v1 remain independent.

@@ -126,6 +126,8 @@ class InternetPairing {
   final Duration deadline;
 
   Future<PairingRoom> open(RoomTicket? join) async {
+    final code = join == null ? JoinCode.generate() : null;
+    final registration = code?.ticket;
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     WebSocket? socket;
@@ -134,10 +136,10 @@ class InternetPairing {
         _base.resolve(join == null ? '/v2/create' : '/v2/join').toString(),
         customClient: client,
         compression: CompressionOptions.compressionOff,
-        headers: join == null
-            ? null
+        headers: registration != null
+            ? {'X-UFT-Code': '${registration.id}.${registration.join}'}
             : {
-                'X-UFT-Room': join.id,
+                'X-UFT-Room': join!.id,
                 HttpHeaders.authorizationHeader: 'Bearer ${join.join}',
               },
       ).timeout(const Duration(seconds: 15));
@@ -152,7 +154,12 @@ class InternetPairing {
         null,
         {'type': 'invite', 'room': String id, 'join': String key},
       )) {
-        ticket = RoomTicket(id, key);
+        if (first['code'] == true && id != registration!.id) throw Rejected();
+        ticket = RoomTicket(
+          id,
+          key,
+          hostCode: first['code'] == true ? code : null,
+        );
       } else if (join != null && first['type'] == 'joined') {
         ticket = join;
       } else {
@@ -193,6 +200,7 @@ class _Room implements PairingRoom {
   @override
   final RoomTicket ticket;
   final bool host;
+  bool _byCode = false;
   final _result = Completer<FileSession>();
   Timer? _idle;
   bool _sentCandidate = false, _receivedCandidate = false;
@@ -214,11 +222,13 @@ class _Room implements PairingRoom {
 
   @override
   Future<void> waitForJoin() async {
-    if (!host ||
-        !await signals.moveNext().timeout(Invitation.lifetime) ||
-        _parse(signals.current)['type'] != 'paired') {
+    if (!host || !await signals.moveNext().timeout(Invitation.lifetime)) {
       throw SignalingUnavailable();
     }
+    final message = _parse(signals.current);
+    if (message['type'] != 'paired') throw SignalingUnavailable();
+    _byCode = message['code'] == true;
+    if (_byCode && ticket.hostCode == null) throw Rejected();
   }
 
   @override
@@ -226,7 +236,10 @@ class _Room implements PairingRoom {
     if (_closed || _started || ticket.id != invite.room?.id) throw Rejected();
     _started = true;
     _progress();
-    unawaited(_negotiate(invite, name).catchError(_fail));
+    final proof = _byCode
+        ? ticket.hostCode!.invitation(invite.expires)
+        : invite;
+    unawaited(_negotiate(proof, name).catchError(_fail));
     try {
       final session = await _result.future.timeout(service.deadline);
       // Both peers have authenticated the direct path. Only the peer

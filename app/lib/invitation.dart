@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
+
 import 'device_name.dart';
+import 'join_words.dart';
 
 typedef Endpoint = (String, int);
 
@@ -11,12 +14,78 @@ class Expired implements Exception {}
 /// Opaque, one-use signaling credentials. The server address isn't QR input.
 class RoomTicket {
   final String id, join;
-  RoomTicket(this.id, this.join) {
+  final JoinCode? hostCode;
+  RoomTicket(this.id, this.join, {this.hostCode}) {
     if (!RegExp(r'^[\w-]{22}$').hasMatch(id) ||
         !RegExp(r'^[\w-]{32}$').hasMatch(join)) {
       throw const FormatException('Invalid pairing room');
     }
   }
+}
+
+/// A single-use capability. Only its purpose-specific derivatives cross
+/// the network. QR sessions keep their own independently generated secret.
+class JoinCode {
+  JoinCode._(this._value);
+  final String _value;
+  static final _words = joinVocabulary.trim().split(RegExp(r'\s+'));
+  static final _lookup = {
+    for (final word in _words) ...{
+      word: word,
+      if (word.length > 4) word.substring(0, 4): word,
+    },
+  };
+
+  static JoinCode generate() {
+    final random = Random.secure();
+    return JoinCode._(
+      List.generate(6, (_) => _words[random.nextInt(_words.length)]).join(' '),
+    );
+  }
+
+  static JoinCode? parse(String text) {
+    if (text.length > 100 || !RegExp(r'^[A-Za-z\s-]+$').hasMatch(text)) {
+      return null;
+    }
+    final parts = text.trim().toLowerCase().split(RegExp(r'[\s-]+'));
+    if (parts.length != 6) return null;
+    final words = parts.map((s) => _lookup[s]);
+    if (words.contains(null)) return null;
+    return JoinCode._(words.join(' '));
+  }
+
+  String get display => _value;
+
+  String _derive(String purpose, int bytes) {
+    final key = Hmac(sha256, utf8.encode(_value));
+    final digest = key.convert(utf8.encode('globalsend/join/1/$purpose'));
+    return base64UrlEncode(digest.bytes.sublist(0, bytes));
+  }
+
+  RoomTicket get ticket => RoomTicket(
+    _derive('room', 16).replaceAll('=', ''),
+    _derive('admission', 24),
+  );
+
+  // Authenticate the advertised certificate without broadcasting the code.
+  String tag(String pin) => _derive('wifi/$pin', 16);
+
+  Invitation invitation(
+    DateTime expires, {
+    Endpoint? endpoint,
+    String pin = '',
+    String? name,
+    bool internet = true,
+  }) => Invitation._(
+    [?endpoint],
+    _derive('session', 16),
+    _derive(endpoint == null ? 'signaling' : 'lan/$pin', 32),
+    pin,
+    expires,
+    true,
+    name,
+    internet ? ticket : null,
+  );
 }
 
 String token(int bytes) {

@@ -81,6 +81,45 @@ function api() {
   return {get sockets(){return first().sockets}, get room(){return first()}, get state(){return first().ctx},
     rooms,env,request,join,send,advance:ms=>clock+=ms,restart:()=>gate=undefined,storage}
 }
+test('one room accepts either its QR or code once, including after hibernation',async()=>{
+  for (const useCode of [true,false]) {
+    const a=api()
+    const room='c'.repeat(22), join='b'.repeat(32)
+    const extra={'X-UFT-Code':room+'.'+join}
+    assert.equal((await a.request('/v2/create',extra)).status,101)
+    const qr=a.sockets[0].sent[0]
+    assert.equal(qr.room,room)
+    assert.notEqual(qr.join,join)
+    assert.equal(qr.code,true)
+    assert.equal((await a.request('/v2/create',extra)).status,409)
+    assert.equal((await a.join({room,join:'q'.repeat(32)})).status,404)
+    assert.equal(a.sockets[0].sent.length,1)
+    a.restart()
+    const code={room,join}
+    assert.equal((await a.join(useCode?code:qr)).status,101)
+    assert.deepEqual(a.sockets[0].sent[1],useCode?{type:'paired',code:true}:{type:'paired'})
+    assert.equal((await a.join(useCode?qr:code)).status,404)
+  }
+})
+
+test('opt-in room identifiers are strictly bounded, expire and retain the v2 limits',async()=>{
+  const a=api()
+  const room='r'.repeat(22), join='t'.repeat(32)
+  const value=room+'.'+join
+  for (const bad of ['',room, value+'a',value.replace('.',':'),'X.'+join]) {
+    assert.equal((await a.request('/v2/create',{'X-UFT-Code':bad})).status,400)
+  }
+  assert.equal(a.rooms.size,0)
+  assert.equal((await a.request('/v2/create',{'X-UFT-Code':value})).status,101)
+  a.advance(300_000)
+  assert.equal((await a.join({room,join})).status,404)
+  const b=api()
+  await b.request('/v2/create',{'X-UFT-Code':value})
+  for(let i=0;i<8;i++) assert.equal((await b.join({room,join:'w'.repeat(32)})).status,404)
+  assert.equal((await b.join({room,join})).status,429)
+  assert.equal((await b.join({room,join},{'CF-Connecting-IP':'other'})).status,101)
+})
+
 test('failed joins have a separate rolling budget and do not consume the invitation',async()=>{
   const a=api()
   await a.request('/v2/create')

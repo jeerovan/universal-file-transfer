@@ -40,6 +40,17 @@ test('both desktop links go directly to Releases and future stores are identifie
   assert.ok(!html.includes('ref=example'))
 })
 
+test('pairing instructions cover both versions and protect the six words', async () => {
+  const home = await (await fetchPage('/')).text()
+  assert.match(home, /six words/i)
+  assert.match(home, /Wi-Fi or Ethernet/i)
+  assert.match(home, /Internet/)
+  const policy = await (await fetchPage('/privacy')).text()
+  assert.match(policy, /six words/i)
+  assert.match(policy, /Wi-Fi or Ethernet/i)
+  assert.match(policy, /device name is included/i)
+})
+
 test('privacy covers discovery, peer content, local storage, providers and control', async () => {
   const policy = await (await fetchPage('/privacy')).text()
   for (const term of ['device name', 'Wi-Fi', 'Cloudflare', 'IP address', 'STUN', 'camera', 'temporary', 'delete', 'Contact']) {

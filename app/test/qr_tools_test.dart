@@ -1,105 +1,92 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-import 'package:universal_file_transfer/invitation.dart';
+import 'package:universal_file_transfer/discovery.dart';
 import 'package:universal_file_transfer/ivory_theme.dart';
 import 'package:universal_file_transfer/main.dart';
 import 'package:universal_file_transfer/qr_image.dart';
-import 'package:universal_file_transfer/qr_tools.dart';
 import 'package:universal_file_transfer/transfer_model.dart';
 
+const _words = 'abandon ability able about above absent';
+const _longWords = 'abstract accident acoustic announce attitude business';
+
+class _Ethernet extends WifiDiscovery {
+  _Ethernet()
+    : super(readLinks: () async => [WifiLink.parse('192.168.2.3/24')!]);
+  @override
+  final peers = [
+    WifiPeer(('192.168.2.4', 6000), 'p' * 44, 'linux', name: 'Desk fixture'),
+  ];
+}
+
 class _Home extends TransferModel {
-  _Home(DateTime Function() now) : super(clock: now);
+  _Home(DateTime Function() now) : super(clock: now, discovery: _Ethernet());
+
   @override
   String get deviceName => 'Fixture';
   @override
   void start(Stream<void> changes) {}
-
   @override
   DateTime? qrExpiresAt;
-  final scans = <String>[];
   @override
-  Future<void> receive(String code) async => scans.add(code);
+  String? joiningCode;
   @override
-  Future<bool> canShareQr(Uint8List image) async =>
-      identical(image, qr) && qrExpiresAt!.isAfter(clock());
+  bool get internetReady => joiningCode != null;
+  @override
+  bool get internetOnly => false;
+
+  final submissions = <String>[];
+  late final pending = Completer<String?>();
+
+  @override
+  Future<String?> joinByCode(String raw) {
+    submissions.add(raw);
+    return pending.future;
+  }
 
   void disconnect() {
     qr = null;
     qrExpiresAt = null;
+    joiningCode = null;
     note = hotspot;
     notifyListeners();
   }
 
   void display(String value, int seconds) {
+    note = '';
     qr = renderCode(value);
+    joiningCode = value;
     qrExpiresAt = clock().add(Duration(seconds: seconds));
     notifyListeners();
   }
-}
 
-class _Picker extends FileSelectorPlatform {
-  int opens = 0;
-  XFile? image;
-  Completer<XFile?>? pending;
-  String? savePath;
-  int saves = 0;
-
-  @override
-  Future<XFile?> openFile({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async {
-    opens++;
-    return pending == null ? image : await pending!.future;
-  }
-
-  @override
-  Future<FileSaveLocation?> getSaveLocation({
-    List<XTypeGroup>? acceptedTypeGroups,
-    SaveDialogOptions options = const SaveDialogOptions(),
-  }) async {
-    saves++;
-    return savePath == null ? null : FileSaveLocation(savePath!);
-  }
-}
-
-class _TooBig extends XFile {
-  _TooBig() : super('oversize.png');
-  @override
-  Future<int> length() async => maxImageBytes + 1;
-  bool read = false;
-  @override
-  Stream<Uint8List> openRead([int? start, int? end]) {
-    read = true;
-    return const Stream.empty();
-  }
-
-  @override
-  Future<Uint8List> readAsBytes() async {
-    read = true;
-    return Uint8List(0);
+  void displayLocal() {
+    joiningCode = null;
+    qr = renderCode('local only');
+    notifyListeners();
   }
 }
 
 void main() {
   late _Home home;
-  late _Picker picker;
   late DateTime now;
+  final field = find.byType(TextField);
+  final join = find.text('Join');
+  final shortcutHint = find.textContaining('first four letters');
+  final scan = find.text('Scan QR');
+  final qr = find.byType(Image);
+
+  void expectJoin(bool visible) {
+    final count = visible ? findsOneWidget : findsNothing;
+    expect(field, count);
+    expect(join, count);
+    expect(find.text('Other device’s six words'), count);
+  }
 
   setUp(() {
     now = DateTime.utc(2026);
-    home = _Home(() => now)..display('first', 125);
-    final old = FileSelectorPlatform.instance;
-    picker = _Picker();
-    FileSelectorPlatform.instance = picker;
-    addTearDown(() => FileSelectorPlatform.instance = old);
+    home = _Home(() => now)..display(_words, 125);
   });
 
   Future<void> show(WidgetTester tester) async {
@@ -114,205 +101,191 @@ void main() {
     );
   }
 
-  final share = find.text('Share QR');
-  final scan = find.text('Scan QR from file');
-  VoidCallback onPress(WidgetTester tester, Finder label) => tester
-      .widget<TextButton>(
-        find.ancestor(
-          of: label,
-          matching: find.byWidgetPredicate((w) => w is TextButton),
-        ),
-      )
-      .onPressed!;
+  testWidgets('pairing keeps the big QR between the status and joining code', (
+    tester,
+  ) async {
+    await show(tester);
+    final code = find.text(_words);
+    expect(tester.getSize(qr), const Size.square(316));
+    expect(
+      tester.getBottomLeft(find.text('Local network or internet')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(qr).dy),
+    );
+    expect(
+      tester.getBottomLeft(find.text('Expires in 2:05')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(qr).dy),
+    );
+    expect(
+      tester.getTopLeft(code).dy,
+      greaterThan(tester.getBottomLeft(qr).dy),
+    );
+    expect(
+      tester.getTopLeft(field).dy,
+      greaterThan(tester.getBottomLeft(code).dy),
+    );
+    expect(tester.getCenter(join).dy, closeTo(tester.getCenter(field).dy, 1));
+    expect(
+      tester.getCenter(join).dx,
+      greaterThan(tester.getTopRight(field).dx),
+    );
+    expect(
+      tester.getTopLeft(scan).dy,
+      greaterThan(tester.getBottomLeft(field).dy),
+    );
+    expect(find.text('Share QR'), findsNothing);
+    expect(find.text('Scan QR from file'), findsNothing);
+    expect(shortcutHint, findsNothing);
+  });
+
+  testWidgets('countdown follows the deadline, renewal and network loss', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(find.text('Expires in 2:05'), findsOneWidget);
+    expectJoin(true);
+    now = now.add(const Duration(seconds: 70));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Expires in 0:55'), findsOneWidget);
+    now = now.add(const Duration(seconds: 58));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Renewing QR…'), findsOneWidget);
+    expect(find.text(_words), findsNothing);
+    expectJoin(false);
+    expect(qr, findsNothing);
+    home.display(_longWords, 300);
+    await tester.pump();
+    expect(find.text('Expires in 5:00'), findsOneWidget);
+    expect(find.text(_longWords), findsOneWidget);
+    expect(qr, findsOneWidget);
+    expectJoin(true);
+    home.disconnect();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Turn on a Wi-Fi hotspot'), findsOneWidget);
+    expect(find.textContaining('Expires in'), findsNothing);
+    expect(find.text(_longWords), findsNothing);
+    expectJoin(false);
+    expect(scan, findsOneWidget);
+    home.displayLocal();
+    await tester.pump();
+    expect(qr, findsOneWidget);
+    expectJoin(false);
+    home.display(_words, 300);
+    await tester.pump();
+    expectJoin(true);
+  });
 
   testWidgets(
-    'countdown follows the actual deadline, renewal and network loss',
+    'Join and keyboard Done submit once and allow retry after an error',
     (tester) async {
       await show(tester);
-      expect(find.text('Expires in 2:05'), findsOneWidget);
-      expect(share.hitTestable(), findsOneWidget);
-      expect(scan.hitTestable(), findsOneWidget);
-      now = now.add(const Duration(seconds: 70));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Expires in 0:55'), findsOneWidget);
-      now = now.add(const Duration(seconds: 58));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Renewing QR…'), findsOneWidget);
-      expect(share, findsNothing);
-      home.display('replacement', 300);
+      expect(find.text('Other device’s six words'), findsOneWidget);
+      expect(shortcutHint, findsNothing);
+      await tester.enterText(field, 'partial');
+      await tester.tap(join);
+      await tester.tap(join);
       await tester.pump();
-      expect(find.text('Expires in 5:00'), findsOneWidget);
-      home.disconnect();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Turn on a Wi-Fi hotspot'), findsOneWidget);
-      expect(find.textContaining('Expires in'), findsNothing);
-      expect(share, findsNothing);
-      expect(scan, findsOneWidget);
-      expect(find.text('Scan QR'), findsOneWidget);
+      expect(home.submissions, ['partial']);
+      home.pending.complete('Enter all six words.');
+      await tester.pump();
+      expect(find.text('Enter all six words.'), findsOneWidget);
+      const input = 'abst-acci-acou-anno-atti-busi';
+      await tester.enterText(field, input);
+      await tester.pump();
+      expect(find.text('Enter all six words.'), findsNothing);
+      expect(shortcutHint, findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(home.submissions, ['partial', input]);
     },
   );
 
-  testWidgets('small screen supports larger QR action labels and camera', (
+  testWidgets(
+    'a draft survives QR loss, replacement, rotation and the keyboard',
+    (tester) async {
+      await show(tester);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'abst acci');
+      final editing = tester.widget<EditableText>(find.byType(EditableText));
+      final selection = editing.controller.selection;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(field.hitTestable(), findsOneWidget);
+      expect(join.hitTestable(), findsOneWidget);
+      home.display(_longWords, 300);
+      await tester.pump();
+      expect(find.text('abst acci'), findsOneWidget);
+      expect(editing.focusNode.hasFocus, isTrue);
+      home.disconnect();
+      await tester.pump();
+      expectJoin(false);
+      expect(tester.testTextInput.isVisible, isFalse);
+      home.display(_longWords, 300);
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text(_longWords), findsOneWidget);
+      expect(find.text('abst acci'), findsOneWidget);
+      final restored = tester.widget<EditableText>(find.byType(EditableText));
+      expect(restored.controller.selection, selection);
+      expect(restored.focusNode.hasFocus, isFalse);
+      await tester.ensureVisible(field);
+      await tester.pump();
+      expect(join.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('small screen allows large words, Join and the camera', (
     tester,
   ) async {
+    home.display(_longWords, 300);
     await show(tester);
     tester.view.physicalSize = const Size(320, 568);
     tester.platformDispatcher.textScaleFactorTestValue = 1.7;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pump();
-    for (final label in [share, scan]) {
-      await tester.ensureVisible(label);
+    for (final target in [find.text(_longWords), field, join]) {
+      await tester.ensureVisible(target);
       await tester.pump();
-      expect(label.hitTestable(), findsOneWidget);
-      expect(find.text('Scan QR').hitTestable(), findsOneWidget);
+      expect(target.hitTestable(), findsOneWidget);
+      expect(scan.hitTestable(), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('only one QR chooser can run, cancellation permits retry', (
+  testWidgets('desktop keeps a large QR, code entry and nearby devices', (
     tester,
   ) async {
     await show(tester);
-    picker.pending = Completer<XFile?>();
-    final start = onPress(tester, scan);
-    start();
-    start();
+    tester.view.physicalSize = const Size(1200, 900);
     await tester.pump();
-    expect(picker.opens, 1);
-    picker.pending!.complete(null);
+    expect(tester.getSize(qr), const Size.square(330));
+    expectJoin(true);
+    home.displayLocal();
     await tester.pump();
-    await tester.tap(scan);
+    expect(find.text(_words), findsNothing);
+    expect(find.text('Local network'), findsOneWidget);
+    expect(qr, findsOneWidget);
+    expect(find.textContaining('Expires in'), findsOneWidget);
+    expect(scan, findsNothing);
+    expectJoin(false);
+    expect(shortcutHint, findsNothing);
+    final nearby = find.text('Nearby devices');
+    expect(find.text('Desk fixture'), findsOneWidget);
+    expect(
+      tester.getTopLeft(nearby).dy,
+      greaterThan(tester.getBottomLeft(qr).dy),
+    );
+    home.display(_words, 300);
     await tester.pump();
-    expect(picker.opens, 2);
-    expect(home.scans, isEmpty);
-    expect(share, findsOneWidget);
-  });
-
-  testWidgets('reject a large image before reading any bytes and allow retry', (
-    tester,
-  ) async {
-    await show(tester);
-    final file = _TooBig();
-    picker.image = file;
-    await tester.tap(scan);
+    expectJoin(true);
+    tester.view.physicalSize = const Size(320, 420);
     await tester.pump();
-    expect(file.read, isFalse);
-    expect(find.textContaining('12 MiB'), findsOneWidget);
-    expect(home.scans, isEmpty);
-    picker.image = null;
-    await tester.tap(scan);
+    await tester.ensureVisible(join);
     await tester.pump();
-    expect(picker.opens, 2);
-  });
-
-  testWidgets('invalid image can be retried with a real invitation PNG', (
-    tester,
-  ) async {
-    await show(tester);
-    final original = home.qr;
-    final code = Invitation.issue(
-      [('10.0.0.2', 12345)],
-      List.filled(32, 1),
-      now,
-      session: true,
-    ).encode();
-    Future<void> choose(Uint8List data) async {
-      picker.image = XFile.fromData(data);
-      await tester.runAsync(() => tester.tap(scan));
-      for (var i = 0; i < 100; i++) {
-        await tester.pump();
-        if (home.scans.isNotEmpty ||
-            find.textContaining('clear PNG').evaluate().isNotEmpty &&
-                picker.opens == 1) {
-          return;
-        }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-      }
-      fail('QR selection did not finish');
-    }
-
-    await choose(Uint8List(10));
-    expect(find.textContaining('clear PNG'), findsOneWidget);
-    expect(home.scans, isEmpty);
-    expect(identical(original, home.qr), isTrue);
-    await choose(renderCode(code));
-    expect(picker.opens, 2);
-    expect(home.scans.length, 1);
-    expect(home.scans.single == code, isTrue);
-    expect(home.sources, isEmpty);
-  });
-
-  test(
-    'unrelated and expired QR images are rejected before connection',
-    () async {
-      addTearDown(home.dispose);
-      picker.image = XFile.fromData(renderCode('other app'));
-      await expectLater(pickQrFile(home.clock), throwsFormatException);
-      final old = Invitation.issue(
-        [('10.0.0.2', 12345)],
-        List.filled(32, 1),
-        now.subtract(Invitation.lifetime),
-        session: true,
-      );
-      picker.image = XFile.fromData(renderCode(old.encode()));
-      await expectLater(pickQrFile(home.clock), throwsA(isA<Expired>()));
-    },
-  );
-
-  testWidgets(
-    'stale taps cannot share and a new tap shares only the displayed PNG',
-    (tester) async {
-      await show(tester);
-      const channel = MethodChannel('dev.fluttercommunity.plus/share');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final paths = <String>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        final args = call.arguments as Map;
-        paths.add((args['paths'] as List).single as String);
-        expect(args['mimeTypes'], ['image/png']);
-        expect(args['text'], isNull);
-        return '';
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final folder = await tester.runAsync(
-        () => Directory.systemTemp.createTemp('uft-share-test-'),
-      );
-      final output = File(p.join(folder!.path, 'saved.png'));
-      addTearDown(() => folder.delete(recursive: true));
-      picker.savePath = output.path;
-      final oldTap = onPress(tester, share);
-      now = home.qrExpiresAt!;
-      oldTap();
-      await tester.pump();
-      home.display('new', 300);
-      oldTap();
-      await tester.pump();
-      oldTap();
-      await tester.pump();
-      expect(paths.length + picker.saves, 0);
-      await tester.runAsync(() async {
-        await tester.tap(share);
-        for (
-          var i = 0;
-          i < 100 &&
-              paths.isEmpty &&
-              (!await output.exists() ||
-                  await output.length() != home.qr!.length);
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-        }
-        expect(paths.length + picker.saves, 1);
-        final file = paths.isEmpty ? output : File(paths.single);
-        final displayed =
-            tester.widget<Image>(find.byType(Image)).image as MemoryImage;
-        expect(await file.readAsBytes(), orderedEquals(displayed.bytes));
-      });
-      await tester.pump();
-      expect(share, findsOneWidget);
-      expect(home.stage, Stage.home);
-    },
-  );
+    expect(join.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.desktop());
 }

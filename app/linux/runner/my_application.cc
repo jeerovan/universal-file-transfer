@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <net/if_arp.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -14,38 +15,49 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
-static FlValue* wifi_link() {
+static FlValue* lan_links() {
+  FlValue* result = fl_value_new_list();
   struct ifaddrs* interfaces = nullptr;
-  if (getifaddrs(&interfaces) != 0) return fl_value_new_null();
-  FlValue* result = nullptr;
+  if (getifaddrs(&interfaces) != 0) return result;
   for (auto* it = interfaces; it; it = it->ifa_next) {
     if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET ||
-        !it->ifa_netmask || !(it->ifa_flags & IFF_RUNNING)) continue;
-    g_autofree gchar* wifi =
-        g_build_filename("/sys/class/net", it->ifa_name, "wireless", nullptr);
-    g_autofree gchar* phy =
-        g_build_filename("/sys/class/net", it->ifa_name, "phy80211", nullptr);
-    if (!g_file_test(wifi, G_FILE_TEST_EXISTS) &&
-        !g_file_test(phy, G_FILE_TEST_EXISTS)) continue;
+        !it->ifa_netmask || !(it->ifa_flags & IFF_UP) ||
+        !(it->ifa_flags & IFF_RUNNING) ||
+        (it->ifa_flags & (IFF_LOOPBACK | IFF_POINTOPOINT))) continue;
+    // Managed Wi-Fi and Ethernet both use ARPHRD_ETHER. Bridges and TAP
+    // interfaces can also use that type but have no backing device.
+    g_autofree gchar* device =
+        g_build_filename("/sys/class/net", it->ifa_name, "device", nullptr);
+    g_autofree gchar* type_file =
+        g_build_filename("/sys/class/net", it->ifa_name, "type", nullptr);
+    g_autofree gchar* type = nullptr;
+    if (!g_file_test(device, G_FILE_TEST_IS_DIR) ||
+        !g_file_get_contents(type_file, &type, nullptr, nullptr) ||
+        g_ascii_strtoull(type, nullptr, 10) != ARPHRD_ETHER) continue;
+    // Some mobile broadband drivers also expose Ethernet frames.
+    g_autofree gchar* event_file =
+        g_build_filename("/sys/class/net", it->ifa_name, "uevent", nullptr);
+    g_autofree gchar* event = nullptr;
+    if (!g_file_get_contents(event_file, &event, nullptr, nullptr) ||
+        g_strstr_len(event, -1, "DEVTYPE=wwan")) continue;
     auto* addr = reinterpret_cast<sockaddr_in*>(it->ifa_addr);
     auto* mask = reinterpret_cast<sockaddr_in*>(it->ifa_netmask);
     char ip[INET_ADDRSTRLEN];
     if (!inet_ntop(AF_INET, &addr->sin_addr, ip, sizeof(ip))) continue;
     g_autofree gchar* link = g_strdup_printf("%s/%d", ip,
         __builtin_popcount(mask->sin_addr.s_addr));
-    result = fl_value_new_string(link);
-    break;
+    fl_value_append_take(result, fl_value_new_string(link));
   }
   freeifaddrs(interfaces);
-  return result ? result : fl_value_new_null();
+  return result;
 }
 
 static void wifi_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
-  if (g_strcmp0(fl_method_call_get_name(call), "link") != 0) {
+  if (g_strcmp0(fl_method_call_get_name(call), "links") != 0) {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;
   }
-  g_autoptr(FlValue) value = wifi_link();
+  g_autoptr(FlValue) value = lan_links();
   fl_method_call_respond_success(call, value, nullptr);
 }
 

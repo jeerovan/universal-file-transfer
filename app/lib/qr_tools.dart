@@ -1,89 +1,52 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:math' show pi;
 
-import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart' show ShareParams, SharePlus;
 
-import 'file_selection.dart';
-import 'invitation.dart';
-import 'qr_image.dart';
+import 'ivory_palette.dart';
 import 'transfer_model.dart';
 
-Future<String?> pickQrFile(DateTime Function() clock) async {
-  if (Platform.isAndroid) {
-    final selection = await pickAndroidFiles(qr: true);
-    try {
-      if (selection.files.isEmpty) return null;
-      return await _decodeQrFile(XFile(selection.files.single.path), clock);
-    } finally {
-      await selection.release();
-    }
-  }
-  final file = await openFile(
-    acceptedTypeGroups: const [
-      XTypeGroup(
-        label: 'QR images',
-        extensions: ['png', 'jpg', 'jpeg'],
-        mimeTypes: ['image/png', 'image/jpeg'],
-        uniformTypeIdentifiers: ['public.png', 'public.jpeg'],
-      ),
-    ],
-  );
-  if (file == null) return null;
-  return _decodeQrFile(file, clock);
-}
-
-Future<String> _decodeQrFile(XFile file, DateTime Function() clock) async {
-  final length = await file.length();
-  if (length <= 0 || length > maxImageBytes) throw const FormatException();
-  // Bound the read even if the file grows after checking its length.
-  final bytes = BytesBuilder(copy: false);
-  await for (final chunk in file.openRead(0, length)) {
-    bytes.add(chunk);
-  }
-  final code = await compute(readCode, bytes.takeBytes());
-  // Reject unrelated or expired codes before retiring our own invitation.
-  Invitation.parse(code, clock());
-  return code;
-}
-
-const _filename = 'Transfer QR.png';
-
-/// Keyed by the displayed image. Its timer and temporary share file have
-/// the same lifetime as that image, independent of discovery updates.
-class QrTools extends StatefulWidget {
-  const QrTools({
+class QrInvitation extends StatefulWidget {
+  const QrInvitation({
     super.key,
     required this.model,
-    required this.image,
-    required this.run,
-    required this.scanFile,
+    required this.side,
+    required this.onJoin,
+    this.unavailable,
   });
 
   final TransferModel model;
-  final Uint8List? image;
-  final Future<void> Function(Future<void> Function())? run;
-  final Future<void> Function() scanFile;
+  final double side;
+  final Future<String?> Function(String)? onJoin;
+  final Widget? unavailable;
 
   @override
-  State<QrTools> createState() => _QrToolsState();
+  State<QrInvitation> createState() => _QrInvitationState();
 }
 
-class _QrToolsState extends State<QrTools> {
+class _QrInvitationState extends State<QrInvitation> {
+  // Keep a draft across network changes, but never leave a hidden field focused.
+  final _draft = TextEditingController();
   Timer? _ticker;
-  File? _shared;
 
   @override
   void initState() {
     super.initState();
-    if (widget.image != null) {
-      _ticker = Timer.periodic(
+    _updateTicker();
+  }
+
+  @override
+  void didUpdateWidget(QrInvitation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updateTicker();
+  }
+
+  void _updateTicker() {
+    if (widget.model.qr == null) {
+      _ticker?.cancel();
+      _ticker = null;
+    } else {
+      _ticker ??= Timer.periodic(
         const Duration(seconds: 1),
         (_) => setState(() {}),
       );
@@ -93,147 +56,238 @@ class _QrToolsState extends State<QrTools> {
   @override
   void dispose() {
     _ticker?.cancel();
-    if (_shared case final file?) unawaited(_discard(file));
+    _draft.dispose();
     super.dispose();
-  }
-
-  Future<void> _discard(File file) async {
-    try {
-      await file.delete();
-      await file.parent.delete();
-    } on FileSystemException {
-      // The system may already have reclaimed its cache.
-    }
-  }
-
-  Future<File> _prepare(Uint8List png) async {
-    final root = Platform.isAndroid
-        ? await getTemporaryDirectory()
-        : Directory.systemTemp;
-    final cache = await Directory(p.join(root.path, 'uft-qr')).create();
-    final folder = await cache.createTemp();
-    final file = File(p.join(folder.path, _filename));
-    try {
-      await file.writeAsBytes(png);
-      if (mounted) {
-        _shared = file;
-      } else {
-        await _discard(file);
-      }
-      return file;
-    } catch (_) {
-      await _discard(file);
-      rethrow;
-    }
-  }
-
-  Future<void> _share(BuildContext button, Uint8List png) async {
-    if (!mounted || !await widget.model.canShareQr(png) || !mounted) return;
-    if (Platform.isLinux) {
-      // Linux has no file target in share_plus. Ask where to save the image.
-      final location = await getSaveLocation(
-        suggestedName: _filename,
-        confirmButtonText: 'Save QR to share',
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'PNG image', extensions: ['png']),
-        ],
-      );
-      if (location == null ||
-          !mounted ||
-          !await widget.model.canShareQr(png) ||
-          !mounted) {
-        return;
-      }
-      await File(location.path).writeAsBytes(png);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'QR saved. Share it only with the device you want to pair.',
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    final file = _shared ?? await _prepare(png);
-    if (!mounted || !await widget.model.canShareQr(png) || !button.mounted) {
-      return;
-    }
-    if (Platform.isAndroid) {
-      // Grant read access only to the app selected in the system chooser.
-      const files = MethodChannel('com.jeerovan.uft/files');
-      await files.invokeMethod<void>('shareQr', file.path);
-      return;
-    }
-    final box = button.findRenderObject()! as RenderBox;
-    await SharePlus.instance.share(
-      ShareParams(
-        title: 'Share pairing QR',
-        sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
-        files: [XFile(file.path, mimeType: 'image/png')],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final png = widget.image;
-    final run = widget.run;
-    final expires = png == null ? null : widget.model.qrExpiresAt;
-    final left = expires?.difference(widget.model.clock()).inMilliseconds ?? 0;
+    if (widget.unavailable case final message?) return message;
+    final model = widget.model;
+    final colors = Theme.of(context).colorScheme;
+    final expires = model.qrExpiresAt;
+    final left = expires?.difference(model.clock()).inMilliseconds ?? 0;
     final seconds = (left / 1000).ceil();
+    final png = expires != null && seconds <= 0 ? null : model.qr;
+    final code = png == null ? null : model.joiningCode;
     return Column(
       children: [
-        if (png != null && widget.model.openRoom != null)
+        if (png != null)
           Text(
-            !widget.model.internetReady
+            !model.internetReady
                 ? 'Local network'
-                : widget.model.internetOnly
+                : model.internetOnly
                 ? 'Internet'
                 : 'Local network or internet',
             textAlign: TextAlign.center,
           ),
         if (expires != null)
-          Text(
-            seconds > 0
-                ? 'Expires in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}'
-                : 'Renewing QR…',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              seconds > 0
+                  ? 'Expires in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}'
+                  : 'Renewing QR…',
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          children: [
-            if (png != null && seconds > 0)
-              Builder(
-                builder: (button) => TextButton.icon(
-                  onPressed: run == null
-                      ? null
-                      : () {
-                          if (mounted && identical(widget.model.qr, png)) {
-                            run(() => _share(button, png));
-                          }
-                        },
-                  icon: const Icon(Icons.share_outlined, size: 19),
-                  label: const Text('Share QR'),
+        Container(
+          width: widget.side,
+          height: widget.side,
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: const Color(Ivory.paper),
+            borderRadius: BorderRadius.circular(28),
+          ),
+          clipBehavior: Clip.antiAlias,
+          foregroundDecoration: colors.brightness == Brightness.light
+              ? const _Viewfinder()
+              : null,
+          child: png == null
+              ? Center(
+                  child: MediaQuery.disableAnimationsOf(context)
+                      ? const Text(
+                          'Preparing QR code…',
+                          style: TextStyle(color: Color(Ivory.ink)),
+                        )
+                      : const CircularProgressIndicator(
+                          semanticsLabel: 'Preparing QR code',
+                          color: Color(Ivory.ink),
+                        ),
+                )
+              : Image.memory(
+                  png,
+                  filterQuality: FilterQuality.none,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'One-time invitation QR code',
+                ),
+        ),
+        if (code != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Semantics(
+              label: 'Your joining code',
+              child: Text(
+                code,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
                 ),
               ),
-            TextButton.icon(
-              onPressed: run == null ? null : () => run(widget.scanFile),
-              icon: const Icon(Icons.image_search_rounded, size: 20),
-              label: const Text(
-                'Scan QR from file',
-                textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: 18),
+          JoinCodeInput(controller: _draft, onJoin: widget.onJoin),
+        ],
+      ],
+    );
+  }
+}
+
+class JoinCodeInput extends StatefulWidget {
+  const JoinCodeInput({
+    super.key,
+    required this.controller,
+    required this.onJoin,
+  });
+
+  final TextEditingController controller;
+  final Future<String?> Function(String)? onJoin;
+
+  @override
+  State<JoinCodeInput> createState() => _JoinCodeInputState();
+}
+
+class _JoinCodeInputState extends State<JoinCodeInput> {
+  String? _error;
+  bool _joining = false;
+  final _focus = FocusNode();
+
+  @override
+  void didUpdateWidget(JoinCodeInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus || oldWidget.onJoin == widget.onJoin) return;
+    // A keyboard, rotation or renewed QR can move the entire input row.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focus.hasFocus) return;
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!mounted || _joining) return;
+    final join = widget.onJoin;
+    if (join == null) return;
+    setState(() {
+      _joining = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      error = await join(widget.controller.text);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _joining = false;
+          _error = error;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 520),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _focus,
+                enabled: widget.onJoin != null,
+                readOnly: _joining,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _submit(),
+                decoration: const InputDecoration(
+                  hintText: 'Other device’s six words',
+                  hintMaxLines: 2,
+                ),
               ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton(
+              onPressed: widget.onJoin == null || _joining ? null : _submit,
+              child: const Text('Join'),
             ),
           ],
         ),
+        if (_error case final error?) ...[
+          const SizedBox(height: 6),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
       ],
-    );
+    ),
+  );
+}
+
+class _Viewfinder extends Decoration {
+  const _Viewfinder();
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _CornerPainter();
+}
+
+class _CornerPainter extends BoxPainter {
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final side = configuration.size!.shortestSide;
+    if (side < 100) return;
+    final paint = Paint()
+      ..color = const Color(Ivory.ink)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3;
+    final corner = Path()
+      ..moveTo(2, 40)
+      ..lineTo(2, 28)
+      ..arcToPoint(const Offset(28, 2), radius: const Radius.circular(26))
+      ..lineTo(40, 2);
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    for (var i = 0; i < 4; i++) {
+      canvas.drawPath(corner, paint);
+      canvas.translate(side, 0);
+      canvas.rotate(pi / 2);
+    }
+    canvas.restore();
   }
 }

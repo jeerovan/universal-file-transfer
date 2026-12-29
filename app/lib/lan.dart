@@ -135,6 +135,7 @@ List<String> selectLanAddresses(
   Iterable<NetworkInterface> interfaces, {
   required String platform,
   Set<int>? lanIndexes,
+  Set<String> verifiedLan = const {},
 }) {
   bool usable(NetworkInterface adapter) {
     if (lanIndexes != null) return lanIndexes.contains(adapter.index);
@@ -154,19 +155,23 @@ List<String> selectLanAddresses(
   }
 
   final hosts = {
-    for (final i in interfaces.where(usable))
+    for (final i in interfaces)
       for (final a in i.addresses)
-        if (isLan(a.address)) a.address,
+        if ((usable(i) || verifiedLan.contains(a.address)) && isLan(a.address))
+          a.address,
   };
   return hosts.toList()..sort();
 }
 
-Future<List<String>> localAddresses({Set<int>? lanIndexes}) async =>
-    selectLanAddresses(
-      await NetworkInterface.list(),
-      platform: Platform.operatingSystem,
-      lanIndexes: lanIndexes,
-    );
+Future<List<String>> localAddresses({
+  Set<int>? lanIndexes,
+  Set<String> verifiedLan = const {},
+}) async => selectLanAddresses(
+  await NetworkInterface.list(),
+  platform: Platform.operatingSystem,
+  lanIndexes: lanIndexes,
+  verifiedLan: verifiedLan,
+);
 
 const _timeout = Duration(seconds: 5);
 const _root = '/uft/1';
@@ -386,6 +391,17 @@ class LanSender {
   final void Function()? _onPaired;
   final void Function(FileSession)? _onSession;
   final NearbyApproval? _onNearby;
+  Invitation? _manual;
+
+  set joiningCode(JoinCode? value) {
+    _manual = value?.invitation(
+      invite.expires,
+      endpoint: invite.endpoints.first,
+      pin: invite.pin,
+      internet: false,
+    );
+  }
+
   bool _asking = false;
   FileSession? _session;
   final void Function(List<Offer>)? _onSelected;
@@ -652,11 +668,13 @@ class LanSender {
       final auth = request.headers.value(HttpHeaders.authorizationHeader);
       final route = request.uri.path;
       final nearby = route == '$_root/nearby' && _onNearby != null;
-      final scanned =
+      bool matches(Invitation candidate) =>
           route == '$_root/pair' &&
-          auth == 'Bearer ${invite.secret}' &&
-          request.headers.value('X-Session') == invite.id;
-      if ((scanned || nearby) &&
+          auth == 'Bearer ${candidate.secret}' &&
+          request.headers.value('X-Session') == candidate.id;
+      final manual = _manual;
+      final typed = manual != null && matches(manual);
+      if ((matches(invite) || typed || nearby) &&
           _onSession != null &&
           !request.uri.hasQuery &&
           !_hasOffer &&
@@ -666,6 +684,7 @@ class LanSender {
         if (access == null ||
             !RegExp(r'^[a-zA-Z0-9_-]{43}=$').hasMatch(access) ||
             !await checkInvitation() ||
+            (typed && !identical(manual, _manual)) ||
             _closed ||
             claimed) {
           res.statusCode = 403;

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' show pi;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -14,8 +13,6 @@ import 'device_name.dart';
 import 'discovery.dart';
 import 'file_selection.dart';
 import 'internet.dart';
-import 'invitation.dart' show Expired;
-import 'ivory_palette.dart';
 import 'ivory_theme.dart';
 import 'qr_tools.dart';
 import 'reach_view.dart';
@@ -27,7 +24,10 @@ void main() {
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
     final license = await rootBundle.loadString('licenses/LocalSend.txt');
-    yield LicenseEntryWithLineBreaks(['LocalSend'], '$notice\n\n$license');
+    yield LicenseEntryWithLineBreaks([
+      'LocalSend',
+      'BIP-39 English word list',
+    ], '$notice\n\n$license');
     yield LicenseEntryWithLineBreaks([
       'Zstandard',
     ], await rootBundle.loadString('licenses/Zstandard.txt'));
@@ -206,7 +206,7 @@ class _TransferPageState extends State<TransferPage> {
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'This name is visible to other devices on your Wi-Fi and in your QR code.',
+                                'This name is visible to other devices on your local network and in your QR code.',
                               ),
                             ],
                           ),
@@ -262,32 +262,15 @@ class _TransferPageState extends State<TransferPage> {
     }
   }
 
-  Future<void> _scan({bool fromFile = false}) async {
+  Future<void> _scan() async {
     if (!mounted || !_home) return;
     model.pauseDiscovery(true);
     try {
-      final code = fromFile
-          ? await pickQrFile(model.clock)
-          : await Navigator.push<String>(
-              context,
-              MaterialPageRoute(builder: (_) => const ScannerPage()),
-            );
+      final code = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(builder: (_) => const ScannerPage()),
+      );
       if (mounted && _home && code != null) await model.receive(code);
-    } on FormatException {
-      if (mounted && _home) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Choose a clear PNG or JPEG of a transfer QR code (up to 12 MiB).',
-            ),
-          ),
-        );
-      }
-    } on Expired {
-      if (mounted && _home) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(fresh)));
-      }
     } finally {
       if (mounted) model.pauseDiscovery(false);
     }
@@ -580,90 +563,62 @@ class _TransferPageState extends State<TransferPage> {
     ],
   );
 
+  Widget _qrUnavailable(double side) {
+    final offline = model.note == hotspot;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: side),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(
+              offline ? Icons.wifi_off_rounded : Icons.qr_code_rounded,
+              size: 42,
+              color: _colors.primary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              offline ? 'Turn on a Wi-Fi hotspot' : 'QR code unavailable',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              offline
+                  ? 'Connect the other device to your hotspot, or join the same Wi-Fi network on both devices.'
+                  : model.note,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _pairing(double width) {
     final png = model.qr;
-    final side = (mobile ? width - 12 : width - 48).clamp(
-      0.0,
-      mobile ? 344.0 : 244.0,
-    );
+    final side = (mobile ? width - 12 : width - 48).clamp(0.0, 344.0);
     final unavailable = png == null && model.note.isNotEmpty;
-    final offline = model.note == hotspot;
     return Column(
       children: [
-        if (unavailable)
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: side),
-            child: Center(
-              child: Column(
-                children: [
-                  Icon(
-                    offline ? Icons.wifi_off_rounded : Icons.qr_code_rounded,
-                    size: 42,
-                    color: _colors.primary,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    offline ? 'Turn on a Wi-Fi hotspot' : 'QR code unavailable',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    offline
-                        ? 'Connect the other device to your hotspot, or join the same Wi-Fi network on both devices.'
-                        : model.note,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: _colors.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          Container(
-            width: side,
-            height: side,
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: const Color(Ivory.paper),
-              borderRadius: BorderRadius.circular(28),
-            ),
-            clipBehavior: Clip.antiAlias,
-            foregroundDecoration: _colors.brightness == Brightness.light
-                ? const _Viewfinder()
-                : null,
-            child: png == null
-                ? Center(
-                    child: MediaQuery.disableAnimationsOf(context)
-                        ? const Text(
-                            'Preparing QR code…',
-                            style: TextStyle(color: Color(Ivory.ink)),
-                          )
-                        : const CircularProgressIndicator(
-                            semanticsLabel: 'Preparing QR code',
-                            color: Color(Ivory.ink),
-                          ),
-                  )
-                : Image.memory(
-                    png,
-                    filterQuality: FilterQuality.none,
-                    fit: BoxFit.contain,
-                    semanticLabel: 'One-time invitation QR code',
-                  ),
-          ),
-        const SizedBox(height: 10),
-        QrTools(
-          key: ObjectKey(png),
+        QrInvitation(
           model: model,
-          image: png,
-          run: picking ? null : _pick,
-          scanFile: () => _scan(fromFile: true),
+          side: side,
+          unavailable: unavailable ? _qrUnavailable(side) : null,
+          onJoin: picking
+              ? null
+              : (code) async {
+                  if (!mounted ||
+                      picking ||
+                      !_home ||
+                      model.joiningCode == null) {
+                    return null;
+                  }
+                  return model.joinByCode(code);
+                },
         ),
         if (model.lastStop case final stop?) ...[
-          if (stop.message != model.note)
+          if (stop.message.isNotEmpty && stop.message != model.note)
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Semantics(liveRegion: true, child: _detail(stop.message)),
@@ -692,10 +647,10 @@ class _TransferPageState extends State<TransferPage> {
     final status = switch (discovery.state) {
       DiscoveryState.checking =>
         model.note.isEmpty
-            ? 'Checking Wi-Fi…'
-            : 'Connect to Wi-Fi to find devices.',
-      DiscoveryState.offline => 'Connect to Wi-Fi to find devices.',
-      DiscoveryState.listening => 'Looking for devices on this Wi-Fi…',
+            ? 'Checking the local network…'
+            : 'Connect to Wi-Fi or Ethernet to find devices.',
+      DiscoveryState.offline => 'Connect to Wi-Fi or Ethernet to find devices.',
+      DiscoveryState.listening => 'Looking for devices on this network…',
       DiscoveryState.unavailable =>
         'Discovery unavailable. A phone can still scan your QR code.',
     };
@@ -709,7 +664,7 @@ class _TransferPageState extends State<TransferPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             children: [
-              Icon(Icons.wifi_rounded, size: 20),
+              Icon(Icons.devices_rounded, size: 20),
               Text(
                 'Nearby devices',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
@@ -1199,39 +1154,6 @@ class _TransferPageState extends State<TransferPage> {
         if (mobile) ...[const SizedBox(height: 12), _encrypted()],
       ],
     );
-  }
-}
-
-class _Viewfinder extends Decoration {
-  const _Viewfinder();
-
-  @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _CornerPainter();
-}
-
-class _CornerPainter extends BoxPainter {
-  @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
-    final side = configuration.size!.shortestSide;
-    if (side < 100) return;
-    final paint = Paint()
-      ..color = const Color(Ivory.ink)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 3;
-    final corner = Path()
-      ..moveTo(2, 40)
-      ..lineTo(2, 28)
-      ..arcToPoint(const Offset(28, 2), radius: const Radius.circular(26))
-      ..lineTo(40, 2);
-    canvas.save();
-    canvas.translate(offset.dx, offset.dy);
-    for (var i = 0; i < 4; i++) {
-      canvas.drawPath(corner, paint);
-      canvas.translate(side, 0);
-      canvas.rotate(pi / 2);
-    }
-    canvas.restore();
   }
 }
 

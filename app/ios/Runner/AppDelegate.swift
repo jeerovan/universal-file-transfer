@@ -82,11 +82,11 @@ import UIKit
       }
       result(self?.preview(path) ?? false)
     }
-    let wifi = WifiLink()
+    let lan = LanLinks()
     let channel = FlutterMethodChannel(name: "com.jeerovan.uft/wifi",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { call, result in
-      if call.method == "link" { result(wifi.address()) }
+      if call.method == "links" { result(lan.addresses()) }
       else { result(FlutterMethodNotImplemented) }
     }
   }

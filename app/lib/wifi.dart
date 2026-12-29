@@ -7,17 +7,32 @@ import 'lan.dart';
 
 const _channel = MethodChannel('com.jeerovan.uft/wifi');
 
-// Windows adapter names are localized and user-editable. Ask the runner
-// which Ethernet and Wi-Fi links are up, independently of Wi-Fi discovery.
+Future<List<WifiLink>> _links() async {
+  final raw = await _channel.invokeListMethod<String>('links') ?? const [];
+  return raw.map(WifiLink.parse).nonNulls.toList();
+}
+
+// Windows adapter names are localized and user-editable. Mobile adapters
+// may include wired accessories alongside the usual hotspot interfaces.
 Future<List<String>> pairingAddresses() async {
+  if (Platform.isAndroid || Platform.isIOS || Platform.isLinux) {
+    final addresses = <String>{};
+    try {
+      addresses.addAll((await _links()).map((l) => l.address));
+    } on PlatformException {
+      // The existing offline hotspot/name checks still work.
+    } on MissingPluginException {
+      // A standalone test may have no native runner.
+    }
+    return localAddresses(verifiedLan: addresses);
+  }
   if (!Platform.isWindows) return localAddresses();
   final indexes = await _channel.invokeListMethod<int>('lanInterfaces');
   return localAddresses(lanIndexes: indexes?.toSet() ?? {});
 }
 
 WifiDiscovery platformDiscovery() => WifiDiscovery(
-  readLink: () async =>
-      WifiLink.parse(await _channel.invokeMethod<String>('link')),
+  readLinks: _links,
   setListening: Platform.isAndroid
       ? (enabled) async {
           try {

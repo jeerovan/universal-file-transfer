@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show CircularProgressIndicator, ListTile;
+    show CircularProgressIndicator, ListTile, TextField;
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:universal_file_transfer/discovery.dart';
@@ -25,14 +25,6 @@ class _Picker extends FileSelectorPlatform {
   String get source => p.join(folder.path, 'original.txt');
   String get extra => p.join(folder.path, 'second.txt');
   List<String> others = [];
-  XFile? image;
-
-  @override
-  Future<XFile?> openFile({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async => image;
 
   @override
   Future<List<XFile>> openFiles({
@@ -123,8 +115,14 @@ void main() {
       }
       expect(find.text('Choose files'), findsNothing);
       expect(find.textContaining('Expires in'), findsOneWidget);
-      expect(find.text('Share QR'), findsOneWidget);
-      expect(find.text('Scan QR from file'), findsOneWidget);
+      expect(find.text('Share QR'), findsNothing);
+      expect(find.text('Scan QR from file'), findsNothing);
+      final controls = model.joiningCode == null
+          ? findsNothing
+          : findsOneWidget;
+      expect(find.text('Join'), controls);
+      expect(find.byType(TextField), controls);
+      if (!model.internetReady) expect(model.joiningCode == null, isTrue);
       expect(find.text('Encrypted'), findsOneWidget);
       expect(find.text('Scan QR'), findsNothing);
       expect(find.text('Nearby devices'), findsOneWidget);
@@ -380,7 +378,43 @@ void main() {
         },
       );
       addTearDown(sending.cancel);
-      if (const bool.fromEnvironment('UFT_WIFI_CHECK')) {
+      if (const bool.fromEnvironment('UFT_CODE_CHECK')) {
+        await waitFor(
+          () =>
+              model.joiningCode != null &&
+              find.text('Join').evaluate().isNotEmpty,
+          'online invitation required for manual entry',
+          timeout: const Duration(seconds: 20),
+        );
+        final words = JoinCode.generate();
+        sending.joiningCode = words;
+        final advertiser = platformDiscovery()
+          ..codeTag = words.tag(sending.invite.pin)
+          ..start(sending.invite);
+        addTearDown(advertiser.stop);
+        await waitFor(
+          () => model.discovery!.peers.any(
+            (p) =>
+                p.pin == sending.invite.pin && p.codeTag == advertiser.codeTag,
+          ),
+          'Wi-Fi code advertised',
+          timeout: const Duration(seconds: 20),
+        );
+        final input = find.byType(TextField);
+        await tester.ensureVisible(input);
+        await tester.enterText(input, words.display);
+        await button('Join');
+        await waitFor(
+          () => paired.isCompleted,
+          'paired via six words',
+          timeout: const Duration(seconds: 15),
+        );
+        expect(model.webRtc, isFalse);
+        advertiser.stop();
+        debugPrint(
+          'Typed words joined a real Wi-Fi listener over pinned HTTPS',
+        );
+      } else if (const bool.fromEnvironment('UFT_WIFI_CHECK')) {
         final advertiser = platformDiscovery()..start(sending.invite);
         addTearDown(advertiser.stop);
         final discovery = model.discovery!;
@@ -418,11 +452,8 @@ void main() {
         advertiser.stop();
         debugPrint('Wi-Fi list tap and code confirmation passed');
       } else {
-        final image = await File(p.join(root.path, 'pair.png'))
-            .writeAsBytes(renderCode(sending.invite.encode()));
-        picker.image = XFile(image.path);
-        await button('Scan QR from file');
-        await waitFor(() => paired.isCompleted, 'paired via QR image picker');
+        await model.receive(readCode(renderCode(sending.invite.encode())));
+        await waitFor(() => paired.isCompleted, 'paired via decoded QR');
       }
       final display = await paired.future.timeout(const Duration(seconds: 10));
       await waitFor(() => model.stage == Stage.paired, 'scanner paired');

@@ -17,9 +17,9 @@ The [Flutter app](app/README.md) targets Android, iOS, Windows, macOS and Linux.
 
 ## Pair and transfer
 
-When a LAN listener or internet room is available, the app shows a QR code and its remaining lifetime. To pair across networks, wait for **Internet** or **Local network or internet** on the displaying device. Use **Share QR** to share the current invitation privately and **Scan QR from file** to open a saved PNG or JPEG. On Android and iOS, **Scan QR** also opens the camera. [Pairing instructions](app/README.md#share-a-pairing-code) cover automatic renewal and the Linux save dialog.
+The pairing screen shows network availability and a countdown above the QR. Scan it on a phone or tablet. With a live internet invitation, the other person can also enter the six words below the QR and press **Join**. Keep the QR and words private. [Pairing instructions](app/README.md#join-with-six-words) cover shortcuts and automatic renewal.
 
-On Windows, macOS and Linux, you can also choose a GlobalSend device under **Nearby devices** on the same Wi-Fi. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
+On Windows, macOS and Linux, you can also choose a GlobalSend device under **Nearby devices** on the same local network over Wi-Fi or Ethernet. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
 
 Use the pencil beside your device name to rename it. The name stays on this installation and is visible to nearby users while pairing. Keep the app open on both devices for discovery.
 
@@ -29,7 +29,7 @@ The interface follows the system’s light or dark appearance. On phones, pull d
 
 <img src="docs/mobile-ivory-light.png" width="260" alt="Light Ivory phone layout with a sample QR and Scan QR button"> <img src="docs/mobile-ivory-dark.png" width="260" alt="Dark Ivory phone layout with the same sample QR and Scan QR button">
 
-![Windows home screen showing a non-pairing sample QR](docs/desktop-preview.png)
+![Windows pairing screen with a sample QR, six words, Join and Nearby devices](docs/desktop-preview.png)
 
 ## Code organization
 

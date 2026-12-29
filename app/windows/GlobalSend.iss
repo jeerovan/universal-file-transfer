@@ -1,5 +1,5 @@
 ; Compile against the Flutter release bundle. See app/README.md for prerequisites.
-#define AppVersion "0.1.1"
+#define AppVersion "0.1.2"
 #define Exe "universal_file_transfer.exe"
 #define Bundle "..\build\windows\x64\runner\Release"
 #ifndef VCRedistDir
@@ -14,8 +14,8 @@ AppId=com.jeerovan.universal_file_transfer
 AppName=GlobalSend
 AppVersion={#AppVersion}
 AppPublisher=Jeerovan
-VersionInfoVersion=0.1.1.2
-VersionInfoProductVersion=0.1.1.2
+VersionInfoVersion=0.1.2.3
+VersionInfoProductVersion=0.1.2.3
 VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\GlobalSend
 PrivilegesRequired=lowest

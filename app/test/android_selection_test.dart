@@ -83,6 +83,7 @@ void main() {
       var calls = 0;
       final cancels = <String>[];
       late Completer<List<Object>> reply;
+      late Map<Object?, Object?> options;
       late Directory folder;
       messenger.setMockMethodCallHandler(paths, (_) async => temp.path);
       messenger.setMockMethodCallHandler(chooser, (call) async {
@@ -91,9 +92,8 @@ void main() {
           return null;
         }
         expect(call.method, 'choose');
-        folder = Directory(
-          p.join(temp.path, (call.arguments as Map)['folder'] as String),
-        );
+        options = call.arguments as Map<Object?, Object?>;
+        folder = Directory(p.join(temp.path, options['folder'] as String));
         calls++;
         return reply.future;
       });
@@ -112,6 +112,10 @@ void main() {
         reply = Completer<List<Object>>();
         await tester.tap(find.text('Choose files'));
         await pumpUntil(() => calls == next);
+        expect(options['maxFiles'], maxBatchFiles);
+        expect(options['hash'], isTrue);
+        expect(options['progress'], isTrue);
+        expect(options.containsKey('maxBytes'), isFalse);
       }
 
       Future<void> announce(String method, Object data) async {

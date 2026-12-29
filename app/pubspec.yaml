@@ -1,7 +1,7 @@
 name: universal_file_transfer
 description: "Private, direct file transfers between paired devices."
 publish_to: 'none'
-version: 0.1.1+2
+version: 0.1.2+3
 
 environment:
   sdk: ^3.14.2
@@ -21,7 +21,6 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.7
   qr: 3.0.2
-  share_plus: ^13.3.1
   zxing2: ^0.2.4
   zstd_dart: 1.2.0
 

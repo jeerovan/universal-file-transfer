@@ -42,9 +42,12 @@ void main() {
     await tester.tap(find.byTooltip('Rename device'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
-    await tester.enterText(find.byType(TextField), '@');
+    final field = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, '@');
     await tester.pump();
-    final field = find.byType(EditableText);
     final focus = tester.widget<EditableText>(field).focusNode;
     expect(focus.hasFocus, isTrue);
     FilledButton save() =>
@@ -58,7 +61,7 @@ void main() {
     expect(focus.hasFocus, isTrue);
     expect(find.textContaining('visible'), findsOneWidget);
     expect(save().onPressed, isNull);
-    await tester.enterText(find.byType(TextField), 'Field kit');
+    await tester.enterText(field, 'Field kit');
     await tester.pump();
     expect(save().onPressed, isNotNull);
     await tester.tap(find.text('Cancel'));

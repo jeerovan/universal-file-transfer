@@ -12,7 +12,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Device name'), findsOneWidget);
     expect(find.textContaining('visible'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), '@');
+    final name = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(name, '@');
     await tester.pump();
     expect(
       tester
@@ -20,7 +24,7 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.enterText(find.byType(TextField), 'Office Tablet');
+    await tester.enterText(name, 'Office Tablet');
     await tester.pump();
     expect(
       tester
@@ -39,7 +43,10 @@ void main() {
     (tester) async {
       await tester.pumpWidget(const MainApp());
       expect(find.text('Scan QR'), findsOneWidget);
-      expect(find.text('Scan QR from file'), findsOneWidget);
+      expect(find.text('Scan QR from file'), findsNothing);
+      expect(find.text('Share QR'), findsNothing);
+      expect(find.text('Join'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('Nearby devices'), findsNothing);
       expect(find.byTooltip('Refresh code'), findsNothing);
       expect(find.byTooltip('Save QR image'), findsNothing);
@@ -69,7 +76,10 @@ void main() {
   ) async {
     await tester.pumpWidget(const MainApp());
     expect(find.text('Scan QR'), findsNothing);
-    expect(find.text('Scan QR from file'), findsOneWidget);
+    expect(find.text('Scan QR from file'), findsNothing);
+    expect(find.text('Share QR'), findsNothing);
+    expect(find.text('Join'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     expect(find.text('Nearby devices'), findsOneWidget);
     expect(find.text('Encrypted'), findsOneWidget);
   }, variant: TargetPlatformVariant.desktop());

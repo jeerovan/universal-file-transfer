@@ -7,7 +7,7 @@ bundle="$app/build/linux/x64/release/bundle"
 dist="$app/build/distributions"
 name=universal_file_transfer
 desktop=com.jeerovan.universal_file_transfer
-export ARCH=x86_64 VERSION=0.1.1
+export ARCH=x86_64 VERSION=0.1.2
 tool=${APPIMAGETOOL:-appimagetool}
 runtime=${APPIMAGE_RUNTIME:?Set APPIMAGE_RUNTIME to the x86_64 type 2 runtime file}
 output="$dist/GlobalSend-$VERSION-Linux-$ARCH.AppImage"

@@ -1,36 +1,43 @@
 import Foundation
 import Network
 
-// A Wi-Fi-specific path also works when the device uses cellular for internet.
-final class WifiLink {
-  private let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+// Monitor each LAN transport independently of the default internet route.
+final class LanLinks {
+  private let monitors = [
+    NWPathMonitor(requiredInterfaceType: .wifi),
+    NWPathMonitor(requiredInterfaceType: .wiredEthernet),
+  ]
 
   init() {
-    monitor.start(queue: .main)
+    monitors.forEach { $0.start(queue: .main) }
   }
 
-  deinit { monitor.cancel() }
+  deinit { monitors.forEach { $0.cancel() } }
 
-  func address() -> String? {
-    let wifi = monitor.currentPath.availableInterfaces.filter { $0.type == .wifi }.map { $0.name }
+  func addresses() -> [String] {
+    let names = Set(monitors.flatMap { $0.currentPath.availableInterfaces }
+      .filter { $0.type == .wifi || ($0.type == .wiredEthernet && $0.name.hasPrefix("en")) }
+      .map { $0.name })
+    var links = [String]()
     var list: UnsafeMutablePointer<ifaddrs>?
-    guard getifaddrs(&list) == 0, let head = list else { return nil }
+    guard getifaddrs(&list) == 0, let head = list else { return [] }
     defer { freeifaddrs(head) }
     var next: UnsafeMutablePointer<ifaddrs>? = head
     while let item = next?.pointee {
       next = item.ifa_next
       guard let addr = item.ifa_addr, let mask = item.ifa_netmask,
             addr.pointee.sa_family == UInt8(AF_INET),
+            item.ifa_flags & UInt32(IFF_UP) != 0,
             item.ifa_flags & UInt32(IFF_RUNNING) != 0,
-            wifi.contains(String(cString: item.ifa_name)) else { continue }
+            names.contains(String(cString: item.ifa_name)) else { continue }
       var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
       guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buffer,
                         socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
       let prefix = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
         $0.pointee.sin_addr.s_addr.nonzeroBitCount
       }
-      return "\(String(cString: buffer))/\(prefix)"
+      links.append("\(String(cString: buffer))/\(prefix)")
     }
-    return nil
+    return links
   }
 }

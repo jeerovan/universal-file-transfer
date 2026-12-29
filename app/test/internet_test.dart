@@ -14,7 +14,11 @@ final ticket = RoomTicket('r' * 22, 't' * 32);
 
 class _Room implements PairingRoom {
   @override
-  RoomTicket get ticket => RoomTicket('r' * 22, 't' * 32);
+  late final RoomTicket ticket = RoomTicket(
+    'r' * 22,
+    't' * 32,
+    hostCode: JoinCode.generate(),
+  );
   final join = Completer<void>();
   final result = Completer<FileSession>();
   bool closed = false, connecting = false;
@@ -44,10 +48,7 @@ void main() {
     const disabled =
         bool.hasEnvironment('UFT_SIGNALING') &&
         String.fromEnvironment('UFT_SIGNALING') == '';
-    expect(
-      signalingOrigin,
-      disabled ? '' : 'wss://globalsend.jeero.one',
-    );
+    expect(signalingOrigin, disabled ? '' : 'wss://globalsend.jeero.one');
   });
 
   test('limited and expired joins stay distinct, advertising retries with LAN intact', () async {
@@ -80,12 +81,29 @@ void main() {
     await until(() => model.qr != null && tries == 1);
     final local = model.qr!;
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(await model.canShareQr(local), isTrue);
+    expect(model.qr, same(local));
+    expect(model.joiningCode, isNull);
     expect(model.internetReady, isFalse);
     await Future<void>.delayed(const Duration(seconds: 14));
     await until(() => model.internetReady);
     expect(tries, 2);
-    expect(await model.canShareQr(local), isFalse);
+    expect(model.qr, isNot(same(local)));
+  });
+
+  test('replacing an internet invitation rotates both QR and words', () async {
+    final model = TransferModel(
+      addresses: () async => [],
+      openRoom: (_) async => _Room(),
+    );
+    addTearDown(model.dispose);
+    await model.refresh();
+    await until(() => model.joiningCode != null);
+    final first = model.joiningCode!;
+    final qr = model.qr!;
+    await model.refresh();
+    await until(() => model.joiningCode != null);
+    expect(model.joiningCode == first, isFalse);
+    expect(model.qr == qr, isFalse);
   });
 
   test('advertise without LAN only while signaling is live', () async {
@@ -102,14 +120,14 @@ void main() {
     final invite = Invitation.parse(code, DateTime.now());
     expect(invite.endpoints, isEmpty);
     expect(invite.room?.id == room.ticket.id, isTrue);
-    expect(await model.canShareQr(image), isTrue);
+    expect(model.joiningCode == room.ticket.hostCode?.display, isTrue);
     expect(
       () => Invitation.parse(code, invite.expires),
       throwsA(isA<Expired>()),
     );
     room.join.completeError(SignalingUnavailable());
     await until(() => room.closed && model.qr == null);
-    expect(await model.canShareQr(image), isFalse);
+    expect(model.joiningCode, isNull);
     expect(model.note, hotspot);
   });
 
@@ -121,19 +139,24 @@ void main() {
       openRoom: (_) => pending.future,
     );
     addTearDown(m.dispose);
-    m.start(const Stream.empty());
+    await m.receive('invalid invitation');
     await until(() => m.qr != null);
     final first = m.qr!;
+    expect(m.joiningCode, isNull);
     expect(m.internetReady, isFalse);
     pending.complete(room);
     await until(() => m.internetReady);
-    expect(await m.canShareQr(first), isFalse);
+    expect(m.qr, isNot(same(first)));
+    final onlineWords = m.joiningCode!;
+    expect(onlineWords == room.ticket.hostCode?.display, isTrue);
+    expect(m.lastStop?.message, contains('valid transfer QR'));
     final active = m.qr!;
     room.join.completeError(SignalingUnavailable());
     await until(() => !m.internetReady);
     expect(m.qr, same(first));
-    expect(await m.canShareQr(active), isFalse);
-    expect(await m.canShareQr(first), isTrue);
+    expect(m.qr, isNot(same(active)));
+    expect(m.joiningCode, isNull);
+    expect(m.lastStop, isNull);
   });
 
   test('a cancelled scanner discards a late authenticated session', () async {

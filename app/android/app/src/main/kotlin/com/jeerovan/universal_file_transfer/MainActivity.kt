@@ -1,6 +1,5 @@
 package com.jeerovan.universal_file_transfer
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -15,33 +14,37 @@ import java.io.File
 import java.net.Inet4Address
 
 class ReceivedFileProvider : FileProvider()
-class QrFileProvider : FileProvider()
 
 class MainActivity : FlutterActivity() {
     private val documents = DocumentPicker(this)
     private val downloads = Downloads(this)
     private var multicast: WifiManager.MulticastLock? = null
 
-    // The default network can be cellular when Wi-Fi has no internet.
+    // The default network can be cellular when a LAN has no internet.
     @Suppress("DEPRECATION")
-    private fun wifiLink(): String? {
+    private fun lanLinks(): List<String> {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val links = mutableListOf<String>()
         for (network in manager.allNetworks) {
             val caps = manager.getNetworkCapabilities(network) ?: continue
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
             val addresses = manager.getLinkProperties(network)?.linkAddresses ?: continue
-            val local = addresses.firstOrNull {
-                it.address is Inet4Address && it.address.isSiteLocalAddress
-            } ?: continue
-            return "${local.address.hostAddress}/${local.prefixLength}"
+            for (local in addresses) {
+                if (local.address is Inet4Address && local.address.isSiteLocalAddress) {
+                    links.add("${local.address.hostAddress}/${local.prefixLength}")
+                }
+            }
         }
-        return null
+        return links
     }
 
     private fun listen(enabled: Boolean) {
         if (enabled && multicast == null) {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                ?: return
             multicast = wifi.createMulticastLock("uft-discovery").apply {
                 setReferenceCounted(false)
                 acquire()
@@ -68,17 +71,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun shareQr(path: String) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.qr", File(path))
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("Pairing QR", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(send, "Share pairing QR"))
-    }
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jeerovan.uft/files")
@@ -93,19 +85,13 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "open" -> result.success(openReceivedFile(call.arguments as String))
-                    "shareQr" -> try {
-                        shareQr(call.arguments as String)
-                        result.success(null)
-                    } catch (_: RuntimeException) {
-                        result.error("share", "Could not open the share sheet", null)
-                    }
                     else -> result.notImplemented()
                 }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jeerovan.uft/wifi")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "link" -> result.success(wifiLink())
+                    "links" -> result.success(lanLinks())
                     "listen" -> {
                         listen(call.arguments == true)
                         result.success(null)

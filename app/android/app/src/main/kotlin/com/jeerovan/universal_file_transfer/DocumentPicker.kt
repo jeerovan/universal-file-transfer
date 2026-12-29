@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 /** Return metadata only. Keep provider reads and hashing on the worker. */
 internal class DocumentPicker(private val activity: Activity) {
     private data class Request(
-        val folder: File, val maxFiles: Int, val maxBytes: Long, val hash: Boolean,
+        val folder: File, val maxFiles: Int, val hash: Boolean,
         val reply: MethodChannel.Result, val updates: MethodChannel?,
         var cancelled: Boolean = false
     )
@@ -32,7 +32,6 @@ internal class DocumentPicker(private val activity: Activity) {
     fun open(call: MethodCall, result: MethodChannel.Result, messenger: BinaryMessenger) {
         if (current != null) return result.error("busy", "Picker already open", null)
         val folder = File(activity.cacheDir, call.argument<String>("folder")!!)
-        val maxBytes = call.argument<Number>("maxBytes")?.toLong()
         val maxFiles = call.argument<Int>("maxFiles")!!
         if (!folder.name.startsWith("uft-pick-") || folder.parentFile != activity.cacheDir ||
             !folder.isDirectory || maxFiles < 1) {
@@ -40,16 +39,12 @@ internal class DocumentPicker(private val activity: Activity) {
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = if (maxBytes == null) "*/*" else "image/*"
+            type = "*/*"
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, maxFiles > 1)
-            if (maxBytes != null) {
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/png", "image/jpeg"))
-            }
         }
-        val updates = if (maxBytes == null && call.argument<Boolean>("progress") == true)
+        val updates = if (call.argument<Boolean>("progress") == true)
             MethodChannel(messenger, "com.jeerovan.uft/files/${folder.name}") else null
-        current = Request(folder, maxFiles, maxBytes ?: Long.MAX_VALUE,
-            call.argument<Boolean>("hash") == true, result, updates)
+        current = Request(folder, maxFiles, call.argument<Boolean>("hash") == true, result, updates)
         try {
             activity.startActivityForResult(intent, requestCode)
         } catch (_: RuntimeException) {
@@ -142,7 +137,7 @@ internal class DocumentPicker(private val activity: Activity) {
     private fun stage(request: Request, index: Int, doc: Document, progress: ((Int) -> Unit)?): Any {
         val digest = if (request.hash) MessageDigest.getInstance("SHA-256") else null
         val file = (activity.contentResolver.openInputStream(doc.uri) ?: throw IOException()).use { input ->
-            copyDocument(request.folder, index, doc.name, doc.size, request.maxBytes, input, digest, progress)
+            copyDocument(request.folder, index, doc.name, doc.size, Long.MAX_VALUE, input, digest, progress)
         }
         if (digest == null) return file.path
         // File.lastModified() can discard milliseconds on Android. Match

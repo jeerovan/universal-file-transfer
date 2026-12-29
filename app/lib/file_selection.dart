@@ -8,7 +8,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'lan.dart' show PreparedHash, maxBatchFiles, validName;
-import 'qr_image.dart' show maxImageBytes;
 
 /// Only the Android picker creates temporary copies owned by this app.
 class FileSelection {
@@ -82,17 +81,14 @@ Future<FileSelection> pickTransferFiles({PickProgress? progress}) async {
 
 /// Android's file_selector serializes every byte, even when only a path is
 /// needed. The native bridge streams each URI to a distinct private file.
-Future<FileSelection> pickAndroidFiles({
-  bool qr = false,
-  PickProgress? progress,
-}) async {
+Future<FileSelection> pickAndroidFiles({PickProgress? progress}) async {
   const channel = MethodChannel('com.jeerovan.uft/files');
   final folder = await (await _selectionCache()).createTemp(_prefix);
   final id = p.basename(folder.path);
-  // Isolate late updates from a cancelled pick and from QR image imports.
+  // Isolate late updates from a cancelled pick.
   final updates = MethodChannel('${channel.name}/$id');
   try {
-    if (!qr && progress != null) {
+    if (progress != null) {
       if (progress._cancelled) {
         await _remove(folder);
         return FileSelection(const []);
@@ -120,10 +116,9 @@ Future<FileSelection> pickAndroidFiles({
     }
     final paths = await channel.invokeListMethod<Object>('choose', {
       'folder': id,
-      if (!qr && progress != null) 'progress': true,
-      'maxFiles': qr ? 1 : maxBatchFiles,
-      if (!qr) 'hash': true,
-      if (qr) 'maxBytes': maxImageBytes,
+      if (progress != null) 'progress': true,
+      'maxFiles': maxBatchFiles,
+      'hash': true,
     });
     if (paths == null || paths.isEmpty) {
       await _remove(folder);
@@ -133,7 +128,7 @@ Future<FileSelection> pickAndroidFiles({
     final staged = <File, PreparedHash>{};
     for (final (index, entry) in paths.indexed) {
       if (entry is String) {
-        // QR imports and older native pickers return only the path.
+        // Older native pickers return only the path.
         files.add(File(entry));
       } else if (entry
           case {
@@ -142,8 +137,7 @@ Future<FileSelection> pickAndroidFiles({
             'modified': int modified,
             'sha256': String hash,
           }
-          when !qr &&
-              p.dirname(path) == p.join(folder.path, '$index') &&
+          when p.dirname(path) == p.join(folder.path, '$index') &&
               size >= 0 &&
               RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
         final file = File(path);
@@ -163,7 +157,7 @@ Future<FileSelection> pickAndroidFiles({
     await _remove(folder);
     rethrow;
   } finally {
-    if (!qr && progress != null) {
+    if (progress != null) {
       progress._interrupt = null;
       updates.setMethodCallHandler(null);
     }

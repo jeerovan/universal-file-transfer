@@ -32,7 +32,8 @@ flutter::EncodableValue LanInterfaces() {
   return flutter::EncodableValue(indexes);
 }
 
-flutter::EncodableValue WifiLink() {
+flutter::EncodableValue LanLinks() {
+  flutter::EncodableList links;
   ULONG size = 15000;
   std::vector<unsigned char> buffer(size);
   auto* adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
@@ -42,10 +43,15 @@ flutter::EncodableValue WifiLink() {
     adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
     status = GetAdaptersAddresses(AF_INET, 0, nullptr, adapter, &size);
   }
-  if (status != NO_ERROR) return flutter::EncodableValue();
+  if (status != NO_ERROR) return flutter::EncodableValue(links);
   for (; adapter; adapter = adapter->Next) {
-    if (adapter->IfType != IF_TYPE_IEEE80211 ||
-        adapter->OperStatus != IfOperStatusUp) continue;
+    if (adapter->OperStatus != IfOperStatusUp ||
+        (adapter->IfType != IF_TYPE_IEEE80211 &&
+         adapter->IfType != IF_TYPE_ETHERNET_CSMACD)) continue;
+    MIB_IF_ROW2 row{};
+    row.InterfaceIndex = adapter->IfIndex;
+    if (GetIfEntry2(&row) != NO_ERROR ||
+        !row.InterfaceAndOperStatusFlags.HardwareInterface) continue;
     for (auto* u = adapter->FirstUnicastAddress; u; u = u->Next) {
       auto* addr = reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr);
       if (!addr || addr->sin_family != AF_INET ||
@@ -53,11 +59,11 @@ flutter::EncodableValue WifiLink() {
       char ip[INET_ADDRSTRLEN];
       if (!inet_ntop(AF_INET, &addr->sin_addr, ip, sizeof(ip))) continue;
       if ((ntohl(addr->sin_addr.s_addr) >> 16) == 0xa9fe) continue;
-      return flutter::EncodableValue(std::string(ip) + "/" +
-                                     std::to_string(u->OnLinkPrefixLength));
+      links.emplace_back(std::string(ip) + "/" +
+                         std::to_string(u->OnLinkPrefixLength));
     }
   }
-  return flutter::EncodableValue();
+  return flutter::EncodableValue(links);
 }
 }  // namespace
 
@@ -104,8 +110,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "com.jeerovan.uft/wifi",
       &flutter::StandardMethodCodec::GetInstance());
   wifi.SetMethodCallHandler([](const auto& call, auto result) {
-    if (call.method_name() == "link") {
-      result->Success(WifiLink());
+    if (call.method_name() == "links") {
+      result->Success(LanLinks());
     } else if (call.method_name() == "lanInterfaces") {
       result->Success(LanInterfaces());
     } else {

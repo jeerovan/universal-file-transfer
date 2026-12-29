@@ -17,6 +17,24 @@ Future<void> until(bool Function() ready) async {
 }
 
 void main() {
+  test('a late network restart cannot clear a newer failure', () {
+    fakeAsync((async) {
+      final changes = StreamController<void>.broadcast(sync: true);
+      final home = TransferModel(addresses: () async => []);
+      home.start(changes.stream);
+      async.flushMicrotasks();
+      home.fail(Cancelled(), message: 'Old session');
+      async.flushMicrotasks();
+      changes.add(null);
+      expect(home.lastStop, isNull);
+      home.fail(Cancelled(), message: 'New failure');
+      async.elapse(const Duration(milliseconds: 200));
+      expect(home.lastStop?.message, 'New failure');
+      home.dispose();
+      unawaited(changes.close());
+    });
+  });
+
   test('broken QR setup returns to home without an immediate retry loop', () {
     fakeAsync((async) {
       var starts = 0;
@@ -174,6 +192,10 @@ void main() {
   test(
     'a disconnection keeps only verified files until the next pair',
     () async {
+      final changes = StreamController<void>();
+      addTearDown(changes.close);
+      model.start(changes.stream);
+      await until(() => model.qr != null);
       await model.attachChannel(session, 'session');
       model
         ..stage = Stage.transferring
@@ -185,6 +207,12 @@ void main() {
       await inbound.close();
       await session.closed.timeout(const Duration(seconds: 3));
       await expectHome();
+      expect(model.lastStop!.files, [file]);
+      expect(model.lastStop!.message, 'The other device disconnected.');
+      final first = model.qr;
+      changes.add(null);
+      await until(() => model.qr != null && model.qr != first);
+      expect(model.lastStop!.message, isEmpty);
       expect(model.lastStop!.files, [file]);
       expect(await file.readAsString(), 'hello');
       final nextEvents = StreamController<Object>();

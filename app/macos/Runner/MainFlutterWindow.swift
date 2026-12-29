@@ -24,11 +24,11 @@ class MainFlutterWindow: NSWindow {
       }
       result(NSWorkspace.shared.open(URL(fileURLWithPath: path)))
     }
-    let wifi = WifiLink()
+    let lan = LanLinks()
     let channel = FlutterMethodChannel(name: "com.jeerovan.uft/wifi",
       binaryMessenger: flutterViewController.engine.binaryMessenger)
     channel.setMethodCallHandler { call, result in
-      if call.method == "link" { result(wifi.address()) }
+      if call.method == "links" { result(lan.addresses()) }
       else { result(FlutterMethodNotImplemented) }
     }
 

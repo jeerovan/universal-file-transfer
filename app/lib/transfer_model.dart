@@ -302,9 +302,18 @@ class TransferModel extends ChangeNotifier {
     _changes = changes.listen(
       (_) {
         if (!_advertising) return;
+        // An expiry or a new pairing can supersede the delayed restart.
+        // Retire only the message that belongs to the previous network.
+        if (lastStop?.message.isNotEmpty == true) {
+          _clearStopMessage();
+          notifyListeners();
+        }
         _debounce?.cancel();
+        final gen = _generation;
         _debounce = Timer(const Duration(milliseconds: 150), () {
-          if (_advertising) unawaited(refresh());
+          if (_advertising && gen == _generation) {
+            unawaited(refresh());
+          }
         });
       },
       onError: (Object _) {
@@ -338,28 +347,33 @@ class TransferModel extends ChangeNotifier {
       ? items.single.name
       : '${selected.length} of ${items.length} files';
   String note = '', pair = '';
-  // A disconnected transfer must not keep an offer or retry alive. Retain
-  // only the explanation and any already verified files until the next pair.
+  // A network change retires the explanation, but verified files remain
+  // accessible until the next pairing attempt.
   ({String message, List<File> files})? lastStop;
+
+  void _clearStopMessage() {
+    final stop = lastStop;
+    if (stop == null) return;
+    lastStop = stop.files.isEmpty ? null : (message: '', files: stop.files);
+  }
+
   int size = 0, bytes = 0;
   double speed = 0;
   Uint8List? qr;
   DateTime? get qrExpiresAt =>
       qr == null ? null : (_online ?? _sender?.invite)?.expires;
 
-  /// Check the exact image the user tapped, including after a native dialog.
-  Future<bool> canShareQr(Uint8List image) async {
+  String? get joiningCode => qrExpiresAt?.isAfter(clock()) == true
+      ? _online?.room?.hostCode?.display
+      : null;
+
+  void _publishQr(Uint8List? image, JoinCode? code) {
+    qr = image;
     final host = _sender;
-    bool current() =>
-        _advertising &&
-        comparison == null &&
-        identical(image, qr) &&
-        identical(host, _sender) &&
-        _debounce?.isActive != true;
-    if (!current() || (host != null && !await host.checkInvitation())) {
-      return false;
+    if (host != null) {
+      host.joiningCode = code;
+      discovery?.codeTag = code?.tag(host.invite.pin);
     }
-    return current() && qrExpiresAt?.isAfter(clock()) == true;
   }
 
   LanSender? _sender;
@@ -719,8 +733,9 @@ class TransferModel extends ChangeNotifier {
     _set(next);
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool networkChanged = false}) async {
     if (!_advertising) return;
+    if (networkChanged) _clearStopMessage();
     _stopDiscovery();
     _dropRoom();
     final gen = ++_generation;
@@ -778,20 +793,30 @@ class TransferModel extends ChangeNotifier {
       final current = await host.checkInvitation();
       if (gen != _generation) return;
       if (current && !host.claimed) {
-        qr = png;
+        // Expiry can win the race with the address poll. Compare hosts,
+        // ignoring the ephemeral ports that change on every renewal.
+        if (offline ||
+            old != null &&
+                !setEquals(
+                  old.invite.endpoints.map((e) => e.$1).toSet(),
+                  host.invite.endpoints.map((e) => e.$1).toSet(),
+                )) {
+          _clearStopMessage();
+        }
+        _publishQr(png, null);
         _updateDiscovery();
         notifyListeners();
         if (openRoom != null) unawaited(_advertiseInternet(gen, host, png));
       }
       final result = await host.done;
       if (gen != _generation) return;
+      if (result == Outcome.networkChanged || result == Outcome.expired) {
+        unawaited(refresh(networkChanged: result == Outcome.networkChanged));
+        return;
+      }
       _sender = null;
       _timer?.cancel();
       qr = null;
-      if (result == Outcome.networkChanged || result == Outcome.expired) {
-        unawaited(refresh());
-        return;
-      }
       final noun = selected.length == 1
           ? 'the file'
           : '${selected.length} files';
@@ -819,9 +844,10 @@ class TransferModel extends ChangeNotifier {
       note = e is Unreachable || e is SocketException
           ? hotspot
           : 'Couldn’t prepare a QR code. Retrying automatically.';
+      if (old != null && note == hotspot) _clearStopMessage();
       notifyListeners();
       if (openRoom != null) {
-        unawaited(_advertiseInternet(gen, null, null));
+        unawaited(_advertiseInternet(gen, null, null, recovering: offline));
         return;
       }
       _timer = Timer(const Duration(seconds: 3), () {
@@ -835,8 +861,9 @@ class TransferModel extends ChangeNotifier {
   Future<void> _advertiseInternet(
     int gen,
     LanSender? lan,
-    Uint8List? localQr,
-  ) async {
+    Uint8List? localQr, {
+    bool recovering = false,
+  }) async {
     bool available() =>
         gen == _generation && _advertising && identical(lan, _sender);
     if (!available()) return;
@@ -862,8 +889,9 @@ class TransferModel extends ChangeNotifier {
       final image = await compute(renderCode, invite.encode());
       if (lan != null && !await lan.checkInvitation()) return;
       if (!available()) return;
+      if (recovering) _clearStopMessage();
       _online = invite;
-      qr = image;
+      _publishQr(image, room.ticket.hostCode);
       pair = invite.id.substring(0, 6);
       note = '';
       notifyListeners();
@@ -877,7 +905,7 @@ class TransferModel extends ChangeNotifier {
             // Continue serving a working internet invitation.
           }
           if (available() && (local || !invite.expires.isAfter(clock()))) {
-            unawaited(refresh());
+            unawaited(refresh(networkChanged: local));
           }
         });
       }
@@ -899,15 +927,18 @@ class TransferModel extends ChangeNotifier {
         await lan?.cancel();
         if (attempt != _generation) return;
         final session = await room.connect(invite, deviceName);
-        _attach(session, attempt, invite.id.substring(0, 6));
+        _attach(session, attempt, room.ticket.id.substring(0, 6));
       } catch (error) {
         if (attempt == _generation) fail(error);
       }
     } catch (_) {
       if (!available()) return;
+      if (_online?.expires.isAfter(clock()) == true) _clearStopMessage();
       _timer?.cancel();
       _dropRoom();
-      qr = localQr;
+      if (!identical(qr, localQr)) {
+        _publishQr(localQr, null);
+      }
       if (lan == null) {
         note = hotspot;
         pair = '';
@@ -922,7 +953,7 @@ class TransferModel extends ChangeNotifier {
           if (lan == null) {
             unawaited(refresh());
           } else {
-            unawaited(_advertiseInternet(gen, lan, localQr));
+            unawaited(_advertiseInternet(gen, lan, localQr, recovering: true));
           }
         },
       );
@@ -974,7 +1005,68 @@ class TransferModel extends ChangeNotifier {
     }
   }
 
-  Future<void> receive(String code) async {
+  Future<String?> joinByCode(String raw) async {
+    if (!_advertising ||
+        _checking ||
+        _background ||
+        _discoveryPaused ||
+        comparison != null ||
+        _decision != null) {
+      return null;
+    }
+    final code = JoinCode.parse(raw);
+    if (code == null) return 'Enter all six words or their first four letters.';
+    if (code.display == joiningCode) return 'Enter the other device’s words.';
+
+    final service = discovery;
+    WifiPeer? local;
+    if (service != null) {
+      final peer = service.peers
+          .where((p) => p.codeTag != null && code.tag(p.pin) == p.codeTag)
+          .firstOrNull;
+      if (peer != null) {
+        final gen = _generation;
+        _checking = true;
+        try {
+          if (await service.check(peer) != null) local = peer;
+        } on Exception {
+          // The OS may stop reporting an adapter while Join is checking it.
+          // A valid internet invitation can still be used.
+        } finally {
+          _checking = false;
+        }
+        if (gen != _generation ||
+            !_advertising ||
+            _background ||
+            _discoveryPaused ||
+            comparison != null) {
+          return null;
+        }
+      }
+    }
+    if (local == null && openRoom == null) {
+      return 'No matching device. Check the words or use Nearby devices.';
+    }
+    await _receive(
+      () => code.invitation(
+        clock().add(Invitation.lifetime),
+        endpoint: local?.endpoint,
+        pin: local?.pin ?? '',
+        name: local?.name,
+        internet: openRoom != null,
+      ),
+      manual: code,
+    );
+    return null;
+  }
+
+  Future<void> receive(String code) =>
+      _receive(() => Invitation.parse(code, clock()));
+
+  Future<void> _receive(
+    Invitation Function() resolve, {
+    JoinCode? manual,
+  }) async {
     if (!_advertising) return;
     _stopDiscovery();
     final gen = ++_generation;
@@ -988,7 +1080,7 @@ class TransferModel extends ChangeNotifier {
     try {
       await old?.cancel();
       if (gen != _generation) return;
-      final invite = Invitation.parse(code, clock());
+      final invite = resolve();
       final peer = _receiver = LanReceiver();
       if (invite.session) {
         FileSession session;
@@ -1010,9 +1102,16 @@ class TransferModel extends ChangeNotifier {
             return;
           }
           _room = room;
-          session = await room.connect(invite, deviceName);
+          session = await room.connect(
+            manual?.invitation(invite.expires) ?? invite,
+            deviceName,
+          );
         }
-        _attach(session, gen, invite.id.substring(0, 6));
+        _attach(
+          session,
+          gen,
+          (session.webRtc ? invite.room!.id : invite.id).substring(0, 6),
+        );
         return;
       }
       final offers = await peer.connectFiles(
@@ -1055,7 +1154,12 @@ class TransferModel extends ChangeNotifier {
     } catch (e) {
       if (gen == _generation) {
         _receiver = null;
-        fail(e);
+        fail(
+          e,
+          message: manual != null && (e is Rejected || e is Expired)
+              ? 'These words are incorrect, expired or already used. Check the current words and try again.'
+              : null,
+        );
       }
     }
   }

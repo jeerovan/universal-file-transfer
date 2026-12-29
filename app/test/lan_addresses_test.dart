@@ -77,6 +77,29 @@ void main() {
     expect(selectLanAddresses([vpn], platform: 'android'), isEmpty);
   });
 
+  test('physical Ethernet is usable for LAN pairing even on mobile', () {
+    expect(
+      selectLanAddresses(
+        [_Adapter('eth0', '192.168.2.5'), cellular, tunnel],
+        platform: 'android',
+        verifiedLan: {'192.168.2.5'},
+      ),
+      ['192.168.2.5'],
+    );
+    expect(
+      selectLanAddresses(
+        [_Adapter('en4', '192.168.2.6')],
+        platform: 'ios',
+        verifiedLan: {'192.168.2.6'},
+      ),
+      ['192.168.2.6'],
+    );
+    expect(
+      selectLanAddresses([_Adapter('en4', '192.168.2.6')], platform: 'ios'),
+      isEmpty,
+    );
+  });
+
   test('desktop Ethernet works without discovery or internet', () {
     for (final (system, name) in [
       ('linux', 'enp3s0'),

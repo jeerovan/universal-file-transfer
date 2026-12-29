@@ -78,7 +78,7 @@ const home = document('GlobalSend — Direct file transfers between devices',
   <section id="how" aria-labelledby="steps">
     <h2 id="steps">How it works</h2>
     <ol>
-      <li><h3>Pair your devices</h3><p>Scan a QR code or choose a nearby device on Wi-Fi and match the codes. To pair remotely, share the QR image privately and import it on the other device.</p></li>
+      <li><h3>Pair your devices</h3><p>Scan the QR or choose a nearby device on Wi-Fi or Ethernet. For Internet pairing, enter the six words below the other device’s QR and tap Join. Older versions can share a QR image privately.</p></li>
       <li><h3>Choose your files</h3><p>Either device can send. Select one or more files, then tap <strong>Send</strong>. The other person reviews the list and chooses what to accept.</p></li>
       <li><h3>Transfer directly</h3><p>The devices encrypt the transfer and verify each file before saving. Stay paired to send more files in either direction.</p></li>
     </ol>
@@ -95,8 +95,9 @@ const privacy = document('Privacy policy — GlobalSend',
     <p>This policy covers the GlobalSend app and this website. You can use the app without an account. GlobalSend does not sell your information or use advertising or analytics trackers.</p>
 
     <h2>Device names and pairing</h2>
-    <p>GlobalSend generates a device name and saves it locally. You can change it in the app. While nearby discovery is active, other devices on the same Wi-Fi network can see your name, platform and connection details. Avoid putting personal information in your device name.</p>
-    <p>A pairing QR contains a temporary invitation, including connection details and a secret that lets another device request a session. Share it only with the intended person. Anyone with a copy may be able to use it before it expires. Your sharing app may keep a copy of the image.</p>
+    <p>GlobalSend generates a device name and saves it locally. You can change it in the app. While nearby discovery is active, devices on the same Wi-Fi or Ethernet network can see your device name, platform and connection details. Avoid putting personal information in your device name.</p>
+    <p>Your device name is included in the QR and sent to the paired device. The QR contains temporary connection details and a secret. Versions with word pairing also show six words that let someone join the same invitation. Keep both private. Anyone with either may be able to pair until the invitation is used or expires. A sharing app may keep a copy.</p>
+    <p>GlobalSend uses the six words on your device to generate temporary credentials. It broadcasts a verification value on the local network during discovery and uses separate credentials for internet pairing. It does not send the words themselves to the Worker. Only enter the words shown in GlobalSend.</p>
 
     <h2>Files you send and receive</h2>
     <p>When you send an offer, the paired device receives file names, sizes and fingerprints used to check integrity. The recipient chooses which files to accept before their contents transfer. The encrypted connection runs directly between devices, using HTTPS locally or WebRTC over the internet. Each device can learn the other’s network address.</p>
@@ -109,7 +110,7 @@ const privacy = document('Privacy policy — GlobalSend',
 
     <h2>Permissions and storage on your device</h2>
     <ul>
-      <li><strong>Camera and photos.</strong> The camera reads QR codes when you choose to scan. You can also select a saved QR image. GlobalSend reads the code on your device.</li>
+      <li><strong>Camera and photos.</strong> The camera reads QR codes when you choose to scan. Older versions also let you select a saved QR image. GlobalSend reads the code on your device.</li>
       <li><strong>Local network.</strong> Network access enables nearby discovery, pairing and transfers. You can manage available permissions in system settings.</li>
       <li><strong>Files and media.</strong> The app reads files you select and writes files you accept. Depending on the platform, photos and videos may go to your photo library. Other files normally go to Downloads or Files.</li>
     </ul>

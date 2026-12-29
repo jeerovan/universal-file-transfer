@@ -35,17 +35,20 @@ void main() {
     final retry = Completer<List<String>>();
     var reads = 0;
     final model = TransferModel(
-      addresses: () async => reads++ == 0 ? [] : retry.future,
+      addresses: () async => reads++ < 2 ? [] : retry.future,
     );
     addTearDown(model.dispose);
     model.start(const Stream.empty());
     await until(() => model.note == hotspot);
-    await until(() => reads > 1);
+    await model.receive('invalid invitation');
+    await until(() => reads > 2);
+    expect(model.lastStop?.message, contains('valid transfer QR'));
     expect(model.qr, isNull);
     expect(model.note, hotspot);
     retry.complete(['127.0.0.1']);
     await until(() => model.qr != null);
     expect(model.note, isEmpty);
+    expect(model.lastStop, isNull);
   });
 
   test(
@@ -58,17 +61,43 @@ void main() {
       addTearDown(model.dispose);
       model.start(const Stream<void>.empty());
       await until(() => model.qr != null);
+      await model.receive('invalid invitation');
+      await until(() => model.qr != null);
+      expect(model.lastStop?.message, contains('valid transfer QR'));
       final before = jsonDecode(readCode(model.qr!)) as Map<String, dynamic>;
       online = false;
       await until(() => model.qr == null && model.note == hotspot);
+      expect(model.lastStop, isNull);
       online = true;
       await until(() => model.qr != null);
+      expect(model.lastStop, isNull);
       final after = jsonDecode(readCode(model.qr!)) as Map<String, dynamic>;
       expect(model.stage, Stage.home);
       expect(model.note, isEmpty);
       for (final key in ['pin', 'id', 'token']) {
         expect(before[key] == after[key], isFalse);
       }
+    },
+  );
+
+  test(
+    'LAN loss at QR expiry clears the old status without an OS event',
+    () async {
+      var now = DateTime.now();
+      var connected = true;
+      final model = TransferModel(
+        addresses: () async => connected ? ['127.0.0.1'] : [],
+        clock: () => now,
+      );
+      addTearDown(model.dispose);
+      await model.receive('invalid invitation');
+      await until(() => model.qr != null);
+      expect(model.lastStop, isNotNull);
+      connected = false;
+      now = now.add(Invitation.lifetime);
+      await until(() => model.note == hotspot);
+      expect(model.qr, isNull);
+      expect(model.lastStop, isNull);
     },
   );
 
@@ -81,18 +110,20 @@ void main() {
     addTearDown(model.dispose);
     model.start(const Stream<void>.empty());
     await until(() => model.qr != null);
+    await model.receive('invalid invitation');
+    await until(() => model.qr != null);
     final first = model.qr!;
     final before = jsonDecode(readCode(first)) as Map<String, dynamic>;
     expect(model.qrExpiresAt?.millisecondsSinceEpoch, before['exp']);
-    expect(await model.canShareQr(first), isTrue);
+    expect(model.joiningCode, isNull);
 
     now = now.add(Invitation.lifetime);
-    expect(await model.canShareQr(first), isFalse);
+    expect(model.joiningCode, isNull);
     await until(() => model.qr != null && model.qr != first);
     final after = jsonDecode(readCode(model.qr!)) as Map<String, dynamic>;
     expect(model.qrExpiresAt?.millisecondsSinceEpoch, after['exp']);
-    expect(await model.canShareQr(first), isFalse);
-    expect(await model.canShareQr(model.qr!), isTrue);
+    expect(model.joiningCode, isNull);
+    expect(model.lastStop?.message, contains('valid transfer QR'));
     expect(model.stage, Stage.home);
     expect(after['exp'], now.add(Invitation.lifetime).millisecondsSinceEpoch);
     for (final key in ['pin', 'id', 'token']) {

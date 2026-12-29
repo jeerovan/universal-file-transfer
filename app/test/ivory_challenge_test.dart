@@ -19,7 +19,10 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 450));
         tester.view.viewInsets = const FakeViewPadding(bottom: 230);
-        final field = find.byType(EditableText);
+        final field = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(EditableText),
+        );
         if (timing == 'after') {
           await tester.pump();
           for (var frame = 0; frame < 30; frame++) {

@@ -5,32 +5,32 @@ Run commands from this directory. Install Flutter, run `flutter pub get`, then `
 ## Transfer files
 
 1. For offline transfers, join the same private network or connect one device to the other’s hotspot. Allow local network access on the trusted network. For transfers across networks, use [internet-enabled builds](#internet-pairing-in-development) on both devices. Keep both apps open.
-2. Pair by scanning the other screen with **Scan QR** on a phone, or use **Scan QR from file** on any device to open a PNG or JPEG. You can also select a device under **Nearby devices** on a desktop. For nearby requests, compare the codes and tap **Allow** on the other device if they match. Decline unexpected requests.
+2. Scan the other device’s QR on a phone or tablet, or enter its six words and press **Join**. On a desktop you can also select a device under **Nearby devices** on Wi-Fi or Ethernet. Compare both screens and tap **Allow** on the other device if the codes match. Decline unexpected requests.
 3. Wait for **Device paired** on both screens. Check the other device’s name when shown. On either device, press **Choose files** and pick one or more files. Android shows the selection and progress while copying and calculating SHA-256 in one pass. You can cancel here to discard the selection and stay paired. Other platforms start preparing while you review your selection. Press **Send file** or **Send files** to request approval. Nothing is offered until you press Send.
 4. Review the incoming names and sizes, uncheck any files you don’t want, then tap **Accept** or **Decline**. The app uses the default location automatically. Only an operating system permission request may require another tap.
 5. After pressing Send, the sender can press **Cancel** and then **Try again** to request fresh approval for the same selection. A decline or one-minute review timeout also leaves both devices paired. The receiver can press **Done** or review the next offer as it arrives. Update both apps to use this behavior.
 6. Wait for the receiver to verify each file and for the sender’s confirmation. Tap a saved file on the receipt to open it. If a name was already in use, the row shows the saved copy’s actual name. If the file is missing or no viewer is available, you can dismiss the message and try again. Desktops also offer **Show in folder**. For safety, the desktop app opens only recognized document, media and archive formats.
-7. Either device can press **Cancel** during transfer. Both stay paired on current versions of the app. Verified files remain available and unfinished files are removed. **Try again** asks for fresh approval and starts the selection over. Press **Done** to send a new batch in either direction. **Disconnect** ends pairing. An older peer may disconnect on cancellation. When the connection ends, the pairing screen returns automatically with a fresh QR. You can tap verified files from an interrupted batch there until you start another pairing attempt. The files remain on disk. A completed transfer keeps its receipt.
+7. Either device can press **Cancel** during transfer. Both stay paired on current versions of the app. Verified files remain available and unfinished files are removed. **Try again** asks for fresh approval and starts the selection over. Press **Done** to send a new batch in either direction. **Disconnect** ends pairing. An older peer may disconnect on cancellation. When the connection ends, the pairing screen returns automatically with a fresh QR. A network change clears the old status message. You can still tap verified files from an interrupted batch until you start another pairing attempt. The files remain on disk. A completed transfer keeps its receipt.
 
-The session shares three HTTPS data connections across all selected files. Files at or below 50 MB (50,000,000 bytes) use one request each. Larger files use three ranges. Offers may include up to 1,000 files. With an older app, the device showing the QR sends and the scanner receives. Update both apps to switch roles within a session.
+A LAN session shares up to three HTTPS data connections across the selected files. Files at or below 50 MB (50,000,000 bytes) use one request each. Larger files use three ranges. Offers may include up to 1,000 files. With an older app, the device showing the QR sends and the scanner receives. Update both apps to switch roles within a session.
 
-### Share a pairing code
+### Join with six words
 
-**Share QR** opens the system share sheet with the current PNG. Linux opens a save dialog so you can send the saved image yourself. Only share it privately with the device you intend to pair. Anyone with the image and access to the network can attempt to pair until the invitation is used, replaced or expires. Sharing leaves the countdown unchanged. If the code changes, send the new image. **Scan QR from file** accepts a PNG or JPEG up to 12 MiB and 16 megapixels.
+While the internet invitation is live, six temporary words, an entry field and **Join** appear below the QR. Enter them in order on the other device. For example, `apple river planet garden ocean sun` can be entered as `appl rive plan gard ocea sun`. Use the first four letters or the full word, including all letters of shorter words. Case, spaces and hyphens are handled automatically. Only use the words shown by GlobalSend. Share them privately, just like a QR invitation. A successful pairing consumes both.
 
-Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address or a live internet invitation the app suggests a hotspot. Join it from the other device or connect both to the same Wi-Fi. The code appears automatically.
+Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address or a live internet invitation the app suggests a hotspot. Join it from the other device or connect both to the same Wi-Fi. The local QR appears automatically.
 
 ### Internet pairing
 
 Debug, profile and release builds use [GlobalSend signaling](../signaling/README.md) at `wss://globalsend.jeero.one`. While the pairing screen is open the app can create a temporary room. Use that same service for every live test through release. For a LAN-only build, pass `--dart-define=UFT_SIGNALING=`.
 
-Wait for **Local network or internet** or **Internet** before sharing a QR across networks. Treat the image as a one-time password and send it privately. **Local network** works while offline or while the room is being created. Use **Scan QR** on a phone or **Scan QR from file** on either platform. Both devices must use compatible native builds. The website retains its own pairing format.
+Wait for **Local network or internet** or **Internet** before giving someone the current words. They renew with the invitation and disappear if signaling drops. A local QR stays available when the listener remains reachable. Existing native QR invitations still work across compatible app versions. The Jeerovan website retains its separate pairing format.
 
 Pinned HTTPS is tried first when available. After pairing, the transfer heading shows the direction and the line below shows the other device’s name when available. Both peers can offer files. The recipient has one minute to approve the selection. File names, contents and receipts stay between devices. The signaling service handles network addresses during negotiation. If direct connectivity is blocked, use a shared hotspot and scan a fresh QR.
 
 After approval the apps automatically try Zstandard on suitable WebRTC transfers. Already compressed photos, videos and archives typically travel unchanged. Progress and speed describe the original file bytes, so a highly compressible file can show a speed above your network rate.
 
-Unused QR codes refresh on network changes or after five minutes. Wi-Fi discovery uses the private IPv4 subnet and shows each app’s name and platform. Older peers may show a temporary identifier. Open the pairing screen on both devices. Allow UDP port 48632 and the app’s HTTPS listener on trusted networks. Wired and cellular-only connections do not enable discovery. If announcements are blocked, scan the QR with a phone. If guest Wi-Fi or a firewall isolates the devices, join a shared hotspot and try again.
+Unused QR codes refresh on network changes or after five minutes. Discovery uses connected private IPv4 Ethernet and Wi-Fi subnets and shows each app’s name and platform. Older peers may show a temporary identifier. Open the pairing screen on both devices. Allow UDP port 48632 and the app’s HTTPS listener on trusted networks. Cellular-only connections do not enable discovery. If announcements are blocked, scan the QR with a phone. If guest Wi-Fi or a firewall isolates the devices, join a shared hotspot and try again.
 
 ### Android receive checks
 
@@ -38,7 +38,7 @@ Use a disposable test device. From `app/`, run `dart tool/prepare_android_check.
 
 ### Android selection and diagnostics
 
-Android copies selected documents into temporary app storage using a 64 KiB buffer. Leave enough free space for the selected batch. Each item has its own directory, so repeated names remain independent. No files are offered until you tap **Send**. Cancelling a selection or finishing a transfer releases the private copies. When **Try again** is available, the app retains them until retry or reset. Android QR import uses the same picker and limits the image to 12 MiB.
+Android copies selected documents into temporary app storage using a 64 KiB buffer. Leave enough free space for the selected batch. Each item has its own directory, so repeated names remain independent. No files are offered until you tap **Send**. Cancelling a selection or finishing a transfer releases the private copies. When **Try again** is available, the app retains them until retry or reset.
 
 Debug builds record picker events in the developer console only. To see them with an authorized test phone, use `adb logcat -v brief flutter:I "*:S" | Select-String 'UFT picker'` in PowerShell. The markers identify the active transport and selection outcome. They omit names, paths, document URIs, file contents and pairing credentials. Capture just these markers when diagnosing a failure.
 
@@ -46,7 +46,7 @@ Run `flutter test test/android_selection_test.dart test/selection_test.dart test
 
 ## Device names
 
-Select the pencil beside your name on the home screen. Choose a recognizable public name with up to 24 characters and press **Save**. Other people on the same Wi-Fi can see it while you are available to pair. It also appears in the QR invitation. Avoid personal details. Names can be duplicated or imitated, so always check both pairing codes.
+Select the pencil beside your name on the home screen. Choose a recognizable public name with up to 24 characters and press **Save**. Other people on the same local network can see it while you are available to pair. It also appears in the QR invitation and is sent to a paired internet peer. Avoid personal details. Names can be duplicated or imitated, so always check both pairing codes.
 
 The app saves the name locally. Renaming generates a fresh invitation. A previous listing can remain for a few seconds while its announcement expires. A closed app, a mobile app in the background or an app already in a session will drop off the nearby list.
 
@@ -82,7 +82,7 @@ The [light](../docs/mobile-ivory-light.png) and [dark](../docs/mobile-ivory-dark
 
 ## Package the x64 desktop release
 
-Start in `app/` on each build host. Use a clean release tree for the intended revision, run the checks below, then package it. The scripts consume the existing bundle and write to `app/build/distributions/` relative to the repository root. Both package names use `0.1.1` for app version `0.1.1+2`. Update both scripts and the installer version fields together when cutting a new version. Copy verified artifacts out of `app/build/` before running `flutter clean`.
+Start in `app/` on each build host. Use a clean release tree for the intended revision, run the checks below, then package it. The scripts consume the existing bundle and write to `app/build/distributions/` relative to the repository root. Both package names use `0.1.2` for app version `0.1.2+3`. Update both scripts and the installer version fields together when cutting a new version. Copy verified artifacts out of `app/build/` before running `flutter clean`.
 
 ### Windows installer
 
@@ -109,7 +109,7 @@ APPIMAGE_RUNTIME="$HOME/packaging-tools/runtime-x86_64" \
 APPIMAGE_EXTRACT_AND_RUN=1 bash linux/build-appimage.sh
 ```
 
-The AppImage includes the release bundle and uses the host's system libraries, including GTK. Test on each intended distribution. After downloading, run `chmod +x GlobalSend-0.1.1-Linux-x86_64.AppImage`, then launch it. Where FUSE mounting is unavailable, try `./GlobalSend-0.1.1-Linux-x86_64.AppImage --appimage-extract-and-run`.
+The AppImage includes the release bundle and uses the host's system libraries, including GTK. Test on each intended distribution. After downloading, run `chmod +x GlobalSend-0.1.2-Linux-x86_64.AppImage`, then launch it. Where FUSE mounting is unavailable, try `./GlobalSend-0.1.2-Linux-x86_64.AppImage --appimage-extract-and-run`.
 
 ## Checks
 

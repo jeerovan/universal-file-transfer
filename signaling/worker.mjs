@@ -45,6 +45,9 @@ export class Admission {
     const {pending} = this.sql.exec(`SELECT count(*) AS pending FROM attempts
       WHERE client=? AND kind=? AND pending>?`,client,kind,now).one()
     if (pending>=(create?6:8)) return deny(429)
+    // A code-capable host supplies its own opaque room ID. Never replace a
+    // reservation or release the first host's slot on a duplicate create.
+    if (create && this.sql.exec('SELECT count(*) AS n FROM attempts WHERE id=?',id).one().n) return deny(409)
     const until = now+(create?setup+lifetime:minute)
     this.sql.exec('INSERT INTO attempts VALUES(?,?,?,?,?)',id,client,kind,now,until)
     if (alarm===null) await this.storage.setAlarm(now+minute)
@@ -72,12 +75,14 @@ export default {
         request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return deny(400)
     const create = pathname === '/v2/create'
     if (!create && pathname !== '/v2/join') return deny(404)
-    const room = create ? random(16) : request.headers.get('X-UFT-Room')
+    const code = request.headers.get('X-UFT-Code')
     const auth = request.headers.get('Authorization') ?? ''
     const key = request.headers.get('CF-Connecting-IP') || 'local'
     if (!(await env.CLIENTS.limit({key})).success ||
         !(await env.TRAFFIC.limit({key:pathname})).success) return deny(429)
     if (create && auth) return deny(400)
+    if (code !== null && (!create || !/^[\w-]{22}\.[\w-]{32}$/.test(code))) return deny(400)
+    const room = create ? (code?.slice(0,22) ?? random(16)) : request.headers.get('X-UFT-Room')
     const lease = room?.length===22 ? env.ADMISSION.idFromName('room:'+room).toString() : undefined
     const id = create ? lease : random(16)
     const client = env.ADMISSION.idFromName('client:'+key).toString()
@@ -85,9 +90,10 @@ export default {
     if (permit.status!==204) return deny(permit.status)
     if (!create && (!room || !/^[\w-]{22}$/.test(room) ||
         !/^Bearer [\w-]{32}$/.test(auth))) return deny(400)
-    // Forward no client-supplied metadata except an opaque join capability.
+    // The typed code and the independent keys for signing never leave the apps.
     const headers = {Upgrade:'websocket', 'X-UFT-Room':room, Authorization:auth}
     if (create) {
+      if (code) headers['X-Code-Join'] = code.slice(23)
       headers['X-Lease'] = id
       headers['X-Until'] = permit.headers.get('X-Until')
     }
@@ -131,23 +137,27 @@ export class Room {
     const peers = this.ctx.getWebSockets()
     const host = peers[0]
     const state = host?.deserializeAttachment()
+    const auth = request.headers.get('Authorization')
+    const byCode = !!state?.codeJoin && auth === 'Bearer '+state.codeJoin
     if (create ? peers.length !== 0 :
         peers.length !== 1 || state.step !== 'waiting' || state.until <= this.now() ||
-        request.headers.get('Authorization') !== 'Bearer '+state.join) return deny(404)
+        (!byCode && auth !== 'Bearer '+state.join)) return deny(404)
     const until = this.now() + (create ? lifetime : negotiation)
     if (create && until>Number(request.headers.get('X-Until'))) return deny(503)
     const [client, socket] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(socket)
     if (create) {
       const join = random(24)
-      socket.serializeAttachment({step:'waiting', until, join, lease:request.headers.get('X-Lease')})
-      socket.send(JSON.stringify({type:'invite',room:request.headers.get('X-UFT-Room'),join}))
+      const codeJoin = request.headers.get('X-Code-Join')
+      socket.serializeAttachment({step:'waiting', until, join, codeJoin, lease:request.headers.get('X-Lease')})
+      socket.send(JSON.stringify({type:'invite',room:request.headers.get('X-UFT-Room'),join,
+        ...(codeJoin ? {code:true} : {})}))
     } else {
       const deadline = until-negotiation+maxNegotiation
       host.serializeAttachment({step:'offer', until, deadline, count:0})
       socket.serializeAttachment({step:'paired', until, deadline, count:0})
       socket.send('{"type":"joined"}')
-      host.send('{"type":"paired"}')
+      host.send(byCode ? '{"type":"paired","code":true}' : '{"type":"paired"}')
     }
     await this.ctx.storage.setAlarm(until)
     return new Response(null,{status:101,webSocket:client})
