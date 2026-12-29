@@ -61,13 +61,10 @@ void main() {
     'Direct WebRTC after native room pairing transfers approved files both ways',
     (tester) async {
       await tester.pumpWidget(const SizedBox());
-      const origin = String.fromEnvironment(
-        'UFT_SIGNALING',
-        defaultValue: 'ws://127.0.0.1:8798',
-      );
+      expect(signalingOrigin, 'wss://global-send.tojeevansingh.workers.dev');
       final peers = <RTCPeerConnection>[];
       final service = InternetPairing(
-        origin,
+        signalingOrigin,
         peerFactory: (config) async {
           final peer = await createPeerConnection(config);
           peers.add(peer);
@@ -75,7 +72,7 @@ void main() {
         },
       );
       final probe = await createPeerConnection(directConfig);
-      await probe.createDataChannel(
+      final probeChannel = await probe.createDataChannel(
         'files',
         RTCDataChannelInit()
           ..negotiated = true
@@ -84,6 +81,7 @@ void main() {
       final data = (await probe.createOffer(dataOnly)).sdp!;
       expect(RegExp(r'^m=', multiLine: true).allMatches(data).length, 1);
       validateSdp(data);
+      await probeChannel.close();
       await probe.close();
       await probe.dispose();
       final folder = await Directory.systemTemp.createTemp('uft-internet-');

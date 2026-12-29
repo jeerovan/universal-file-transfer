@@ -326,6 +326,10 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 
 ## 3 · Internet transport
 
+- [x] **GS-PROD-1** follows GS-SIGNAL-1. Deployed the dedicated `global-send` Worker and verified release configuration and live Windows native transfers. Use [GlobalSend production signaling](../signaling/README.md) for all live tests through release. Website v1 remains separate. Baseline `2faa5d5` plus GS-SIGNAL-1 had divergent debug, release and integration defaults. Independent investigator `/root/prod_trace` (1d80b1c04e75), reviewer `/root/prod_blind` (20d7cc92a283) and tester `/root/prod_test` (992b34057efc) recorded the cases under ignored `app/build/gs-prod1/`.
+
+- [x] **GS-SIGNAL-1** follows RTC-01 through RTC-03. Implement and verify [native v2 admission and negotiation limits](../signaling/README.md#admission-and-timeouts) locally. Keep LAN, direct transfers and website v1 unchanged. See [local evidence](#gs-signal-1-local-evidence).
+
 - [x] **SESSION-25** follows SESSION-23 and SESSION-24. Implement the [native signaling contract](../signaling/README.md) on an isolated development Worker. Keep the website and v1 Worker unchanged. See the [Worker review](WORKER-REVIEW.md).
 - [x] **RTC-01** Cover room creation, authenticated join, replay, a third peer, a late candidate, expiry before join, join immediately before expiry, dropped socket and cleanup with an injectable clock.
 - [x] **RTC-02** Authenticate SDP and incremental ICE. Configure Cloudflare STUN only. Reject relays and verify the peer before exposing file metadata. Show an internet invitation only for a live room. Prefer authenticated HTTPS on LAN.
@@ -333,9 +337,23 @@ The local checker reviewed all ten component cases with exit 0 and digest `35580
 - [ ] **RTC-04** Check mobile-data-only QR creation, live network switching, loss and renewal of an internet-only invitation on physical devices. Repeat offline LAN and hotspot checks with the internet-enabled builds.
 - [ ] **RTC-05** Confirm a direct transfer between separate physical networks and the failure message on a restrictive network. Record selected candidate types without network addresses. No TURN provisioning. Complete the remaining failure and platform matrix before release.
 
+### GS-PROD-1 production rollout
+
+Cloudflare activated version `6ecbcd81-e199-4b66-b715-6908b2a0b6dc` at 100% with dedicated Room and Admission namespaces, and CLIENTS and TRAFFIC limits. After the first live native pass, Wrangler deleted `uft-pairing-dev-281226`. Inventory confirmed its absence and the unchanged production version. The Windows test passed again without an endpoint override, including consent, both directions, cancellation and retry. Both peers ran on one PC. RTC-04 and RTC-05 remain separate physical network checks. Older devices must update their app to pair over the internet. Keep future rollbacks and tests on `global-send`.
+
+### GS-SIGNAL-1 local evidence
+
+At `2faa5d5`, the local Worker fixture admitted the ninth attempt after eight unsuccessful joins and timed out at 45 s despite an offer at 25 s. The new tests cover both regressions. The original 299 s join, stale alarm and delayed ICE checks still pass. The simulator accepted six waiting rooms at one address, denied the seventh, accepted a join while full and allowed one replacement.
+
+Node 26 passed 17 [Worker tests](../signaling/worker.test.mjs) and three independent checks of delayed admission updates, setup expiry and older socket attachments. Flutter passed all 239 tests and analysis. With local Wrangler 4.177.0, the [Windows integration test](../app/integration_test/internet_test.dart) paired two native peers, verified approved file bytes in both directions and retried after cancellation on the same connection. Closing the probe channel before its peer removed a setup warning.
+
+Local review `38aa5241e975af3c045acf2af6a2eab38a0c4371476ed1fe4cc14b51c125611d` passed all 16 cases. Original reports and proof are under ignored `app/build/gs-signal1/`. Investigator `/root/signal_trace` covered GS-I01–08 (a6d9c448ef84), reviewer `/root/signal_blind` covered blind-admission/service/recovery/time/wire (7cb58e2ad6be), tester `/root/signal_tester` covered GS-T01–03 (81820c94ddb4) and `/root/signal_audit` audited the candidate.
+
+This local step preceded GS-PROD-1. Verify regional coordination, contention behind carrier NAT and slow physical connections on GlobalSend. Check the proportion of 429 responses and pairing timeouts without retaining addresses or invitations. RTC-04 and RTC-05 remain open.
+
 ### SESSION-25 development evidence
 
-The isolated Worker `uft-pairing-dev-281226` handles v2 signaling. The [runbook](../signaling/README.md) covers build flags, the local simulator and the opt-in device tests. Debug builds use the development origin. The Windows and Debian test releases specify that origin explicitly. A normal release has no development endpoint by default.
+At SESSION-25, an isolated development Worker handled v2. GS-PROD-1 supersedes that configuration. The [current runbook](../signaling/README.md) covers the production default and live tests.
 
 Four Worker test groups exercised the room contract. The local simulator and the Cloudflare development endpoint both completed a two-party exchange and refused replay. An initial Windows run detected media in the default offer. The app now requests data only. Native Windows tests subsequently paired two endpoints, transferred a selected 510,123-byte file in both directions, compared bytes and reused the session. Component tests explicitly closed signaling before channel opening, delivered a late candidate at 4.25 seconds and rejected tampered descriptions and relay candidates. A simulated direct timeout displayed hotspot guidance.
 

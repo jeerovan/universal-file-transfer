@@ -28,8 +28,25 @@ During the original review, `tests/connect.cjs` and `tests/transfer.cjs` passed 
 
 That evidence covers the existing browser implementation. For the complete website harness see `_workers/Jeerovan/README.md` in the original checkout.
 
-## Native development service
+## GlobalSend signaling service
+
+For the [GS-PROD-1 rollout](IMPLEMENTATION.md#gs-prod-1-production-rollout), the Windows native integration runner paired with the updated Galaxy A30 through the production Worker. The selected ICE pair used host candidates on both ends. Cancellation kept the pair connected. After a fresh acceptance the phone saved 522,029 bytes. The test declined a repeated offer, verified the saved file’s SHA-256 independently, removed the fixture and returned the phone to pairing. This verifies production signaling and a direct path on the available network. A later cross-network run is recorded below.
+
+The installed A30 package matched the Android arm64 APK. All 24 installed Windows files matched the packaged x64 release. The normal Windows app reopened with LAN and internet signaling available. These are local test packages. Android uses the development signing key. The app and deployment checks are recorded in the ignored `app/build/gs-prod1/` directory. Independent source and rollout review `99a3ee80af8b60de1644f4941f5e285b04eb658e28eceea979a8e2bf7e2213e9` covers the ten candidate cases. Two additional device checks are recorded separately.
+
+The Debian desktop launcher now opens the production build. All 22 files in the installed Linux bundle matched the Linux x64 archive (SHA-256 `c798792944c62655ae314ebf0fa5a9e04de09d1198b2acd37f52047e9c765e8a`). One visible GlobalSend window showed the expected icon, pairing QR, nearby devices and internet availability.
+
+### Windows Wi-Fi to Galaxy A30 mobile data
+
+With Wi-Fi disabled on the phone and its cellular route validated, the production test repeated the small cancellation, retry and decline check. A separate timed run used one direct WebRTC session for two incompressible synthetic files. The receiver approved each file and both saved SHA-256 digests matched. The test removed the verified downloads. The three-connection split applies to LAN HTTPS only.
+
+| Payload | Transfer start through verified receipt | Average payload rate |
+|---|---:|---:|
+| 4,000,000 bytes | 5.385 s | 725 KiB/s (5.94 Mbps) |
+| 50,100,000 bytes | 59.307 s | 825 KiB/s (6.76 Mbps) |
+
+These single observations include receiver processing and receipt polling. They exclude preparation and consent. They do not establish a general speed advantage for either size or compare WebRTC against three HTTPS connections. Restrictive-network fallback still needs its own check.
 
 The website checkout at `ca84ddf` matches the snapshot for the v1 Worker and browser pairing script. Its session and transfer tests have moved on. The browser Origin restriction, one-shot exchange and immediate close are still specific to v1. The app uses a [separate v2 Worker](../signaling/README.md) and Cloudflare STUN. It does not impersonate a browser, join website rooms or change existing routes, bindings or deployments. Native and website peers have different pairing and file protocols.
 
-The native service adds incremental ICE, two-party rooms and separate waiting and negotiation deadlines. The two native peers authenticate the signed descriptions and ICE using a secret obtained from the QR. No website keys or Cloudflare credentials are packaged with the app. See [implementation evidence](IMPLEMENTATION.md#3--internet-transport) for current checks.
+The native service adds incremental ICE, two-party rooms and separate waiting and negotiation deadlines. The two native peers authenticate the signed descriptions and ICE using a secret obtained from the QR. No website keys or Cloudflare credentials are packaged with the app. See [implementation evidence](IMPLEMENTATION.md#3--internet-transport) for current checks. The production address is `wss://global-send.tojeevansingh.workers.dev`. Use this Worker for every live app test through release. The former development Worker is retired.

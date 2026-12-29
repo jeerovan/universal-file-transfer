@@ -31,7 +31,7 @@ The interface follows the system’s light or dark appearance. On phones, pull d
 
 ## Code organization
 
-The application lives in `app/`. The reference snapshots remain outside the build. [Architecture](docs/ARCHITECTURE.md) records the selective LocalSend port and native protocols. The [desktop benchmark](evaluation/README.md) compares [HTTPS and WebRTC on a LAN](docs/TRANSPORT-EVALUATION.md). Native pairing uses a separate development Worker. The website continues to use its own v1 Worker.
+The application lives in `app/`. The reference snapshots remain outside the build. [Architecture](docs/ARCHITECTURE.md) records the selective LocalSend port and native protocols. The [desktop benchmark](evaluation/README.md) compares [HTTPS and WebRTC on a LAN](docs/TRANSPORT-EVALUATION.md). Native pairing uses the separate [GlobalSend Worker](signaling/README.md). The website continues to use its own v1 Worker.
 
 No Cloudflare login or deployment configuration is needed to start. Run `flutter pub get` and `flutter run -d windows` from `app/` to try the Windows client.
 

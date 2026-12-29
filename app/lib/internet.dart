@@ -10,6 +10,11 @@ import 'invitation.dart';
 import 'lan.dart';
 import 'session_channel.dart';
 
+const signalingOrigin = String.fromEnvironment(
+  'UFT_SIGNALING',
+  defaultValue: 'wss://global-send.tojeevansingh.workers.dev',
+);
+
 class SignalingUnavailable implements Exception {}
 
 class DirectConnectionFailed implements Exception {}
@@ -104,7 +109,7 @@ class InternetPairing {
   InternetPairing(
     String endpoint, {
     this.peerFactory = createPeerConnection,
-    this.deadline = const Duration(seconds: 30),
+    this.deadline = const Duration(seconds: 90),
   }) : _base = Uri.parse(endpoint) {
     if ((_base.scheme != 'wss' &&
             !(_base.scheme == 'ws' && _base.host == '127.0.0.1')) ||
@@ -121,7 +126,8 @@ class InternetPairing {
   final Duration deadline;
 
   Future<PairingRoom> open(RoomTicket? join) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10);
     WebSocket? socket;
     try {
       socket = await WebSocket.connect(
@@ -134,10 +140,10 @@ class InternetPairing {
                 'X-UFT-Room': join.id,
                 HttpHeaders.authorizationHeader: 'Bearer ${join.join}',
               },
-      ).timeout(const Duration(seconds: 7));
+      ).timeout(const Duration(seconds: 15));
       socket.pingInterval = const Duration(seconds: 25);
       final signals = StreamIterator<dynamic>(socket);
-      if (!await signals.moveNext().timeout(const Duration(seconds: 5))) {
+      if (!await signals.moveNext().timeout(const Duration(seconds: 10))) {
         throw SignalingUnavailable();
       }
       final first = _parse(signals.current);
@@ -188,10 +194,23 @@ class _Room implements PairingRoom {
   final RoomTicket ticket;
   final bool host;
   final _result = Completer<FileSession>();
+  Timer? _idle;
+  bool _sentCandidate = false, _receivedCandidate = false;
   RTCPeerConnection? _pc;
   bool _closed = false, _started = false, _remoteSet = false;
   bool _descriptionSent = false;
   final _pending = <String>[];
+
+  // Match the Worker's milestones. Repeated ICE, pings and unrelated
+  // activity never postpone the idle deadline or the overall timeout.
+  void _progress() {
+    if (_closed || _result.isCompleted) return;
+    _idle?.cancel();
+    _idle = Timer(
+      const Duration(seconds: 40),
+      () => _fail(DirectConnectionFailed()),
+    );
+  }
 
   @override
   Future<void> waitForJoin() async {
@@ -206,6 +225,7 @@ class _Room implements PairingRoom {
   Future<FileSession> connect(Invitation invite, String? name) async {
     if (_closed || _started || ticket.id != invite.room?.id) throw Rejected();
     _started = true;
+    _progress();
     unawaited(_negotiate(invite, name).catchError(_fail));
     try {
       final session = await _result.future.timeout(service.deadline);
@@ -242,6 +262,8 @@ class _Room implements PairingRoom {
         'sig': signalProof(invite, host, type, data),
       }),
     );
+    if (type != 'ice' || !_sentCandidate) _progress();
+    if (type == 'ice') _sentCandidate = true;
   }
 
   Future<void> _description(
@@ -302,9 +324,12 @@ class _Room implements PairingRoom {
       }
       if (type == 'ice' && _remoteSet && directCandidate(value)) {
         await pc.addCandidate(RTCIceCandidate(value, '0', 0));
+        if (!_receivedCandidate) _progress();
+        _receivedCandidate = true;
       } else if (!_remoteSet && type == (host ? 'answer' : 'offer')) {
         validateSdp(value);
         await pc.setRemoteDescription(RTCSessionDescription(value, type));
+        _progress();
         _remoteSet = true;
         if (!host) {
           await _description(invite, pc, await pc.createAnswer(dataOnly));
@@ -398,6 +423,7 @@ class _Room implements PairingRoom {
   Future<void> close() async {
     if (_closed) return;
     if (_started) _fail(Cancelled());
+    _idle?.cancel();
     _closed = true;
     final pc = _pc;
     _pc = null;

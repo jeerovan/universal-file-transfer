@@ -40,6 +40,54 @@ Future<void> until(bool Function() check) async {
 }
 
 void main() {
+  test('the app defaults to the production Worker and supports explicit LAN-only builds', () {
+    const disabled =
+        bool.hasEnvironment('UFT_SIGNALING') &&
+        String.fromEnvironment('UFT_SIGNALING') == '';
+    expect(
+      signalingOrigin,
+      disabled ? '' : 'wss://global-send.tojeevansingh.workers.dev',
+    );
+  });
+
+  test('limited and expired joins stay distinct, advertising retries with LAN intact', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var status = 404;
+    server.listen((request) {
+      request.response.statusCode = status;
+      unawaited(request.response.close());
+    });
+    final service = InternetPairing('ws://127.0.0.1:${server.port}');
+    await expectLater(service.open(ticket), throwsA(isA<Expired>()));
+    status = 429;
+    await expectLater(
+      service.open(ticket),
+      throwsA(isA<SignalingUnavailable>()),
+    );
+
+    var tries = 0;
+    final room = _Room();
+    final model = TransferModel(
+      addresses: () async => ['127.0.0.1'],
+      openRoom: (ticket) async {
+        if (++tries == 1) return service.open(ticket);
+        return room;
+      },
+    );
+    addTearDown(model.dispose);
+    model.start(const Stream.empty());
+    await until(() => model.qr != null && tries == 1);
+    final local = model.qr!;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await model.canShareQr(local), isTrue);
+    expect(model.internetReady, isFalse);
+    await Future<void>.delayed(const Duration(seconds: 14));
+    await until(() => model.internetReady);
+    expect(tries, 2);
+    expect(await model.canShareQr(local), isFalse);
+  });
+
   test('advertise without LAN only while signaling is live', () async {
     final room = _Room();
     final model = TransferModel(

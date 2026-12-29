@@ -20,9 +20,9 @@ The session shares three HTTPS data connections across all selected files. Files
 
 Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address or a live internet invitation the app suggests a hotspot. Join it from the other device or connect both to the same Wi-Fi. The code appears automatically.
 
-### Internet pairing in development
+### Internet pairing
 
-Debug builds use the [separate native development Worker](../signaling/README.md). A network connection can create a short-lived signaling room while the pairing screen is open. For a LAN-only build pass `--dart-define=UFT_SIGNALING=`. Release builds default to LAN only. For an internet test in release mode, pass the same trusted `--dart-define=UFT_SIGNALING=wss://…` on both devices.
+Debug, profile and release builds use [GlobalSend signaling](../signaling/README.md) at `wss://global-send.tojeevansingh.workers.dev`. While the pairing screen is open the app can create a temporary room. Use that same service for every live test through release. For a LAN-only build, pass `--dart-define=UFT_SIGNALING=`.
 
 Wait for **Local network or internet** or **Internet** before sharing a QR across networks. Treat the image as a one-time password and send it privately. **Local network** works while offline or while the room is being created. Use **Scan QR** on a phone or **Scan QR from file** on either platform. Both devices must use compatible native builds. The website retains its own pairing format.
 

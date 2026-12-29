@@ -1,14 +1,20 @@
 {
-  "name": "uft-pairing-dev-281226",
+  "name": "global-send",
   "main": "worker.mjs",
   "compatibility_date": "2026-04-01",
   "workers_dev": true,
   "preview_urls": false,
   "observability": {"enabled": false},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Room"]}],
-  "durable_objects": {"bindings": [{"name":"ROOMS","class_name":"Room"}]},
+  "migrations": [
+    {"tag": "v1", "new_sqlite_classes": ["Room"]},
+    {"tag": "v2", "new_sqlite_classes": ["Admission"]}
+  ],
+  "durable_objects": {"bindings": [
+    {"name":"ROOMS","class_name":"Room"},
+    {"name":"ADMISSION","class_name":"Admission"}
+  ]},
   "ratelimits": [
-    {"name":"CLIENTS","namespace_id":"28122601","simple":{"limit":60,"period":60}},
-    {"name":"TRAFFIC","namespace_id":"28122602","simple":{"limit":600,"period":60}}
+    {"name":"CLIENTS","namespace_id":"29122601","simple":{"limit":60,"period":60}},
+    {"name":"TRAFFIC","namespace_id":"29122602","simple":{"limit":300,"period":60}}
   ]
 }

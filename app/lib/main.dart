@@ -32,13 +32,9 @@ void main() {
       'Zstandard',
     ], await rootBundle.loadString('licenses/Zstandard.txt'));
   });
-  const endpoint = String.fromEnvironment(
-    'UFT_SIGNALING',
-    defaultValue: kReleaseMode
-        ? ''
-        : 'wss://uft-pairing-dev-281226.tojeevansingh.workers.dev',
-  );
-  final service = endpoint.isEmpty ? null : InternetPairing(endpoint);
+  final service = signalingOrigin.isEmpty
+      ? null
+      : InternetPairing(signalingOrigin);
   runApp(
     MainApp(
       openRoom: service == null

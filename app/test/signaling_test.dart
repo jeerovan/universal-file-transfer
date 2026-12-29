@@ -105,9 +105,40 @@ Future<void> until(bool Function() ready) async {
 }
 
 void main() {
+  test('a slow upgrade and delayed invitation can still open a room', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final socket = await WebSocketTransformer.upgrade(request);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      socket.add(
+        jsonEncode({'type': 'invite', 'room': 'r' * 22, 'join': 'k' * 32}),
+      );
+      await socket.drain<void>();
+    });
+    final service = InternetPairing('ws://127.0.0.1:${server.port}');
+    final room = await runZoned(
+      () => service.open(null),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) =>
+            parent.createTimer(
+              zone,
+              duration.inSeconds >= 5 ? duration ~/ 10 : duration,
+              callback,
+            ),
+      ),
+    );
+    expect(room.ticket.id, 'r' * 22);
+    await room.close();
+  });
+
   for (final scenario in [
     'early close',
     'late ICE',
+    'slow progress',
+    'idle timeout',
+    'absolute timeout',
     'blocked',
     'opened before answer',
     'tampered answer',
@@ -167,18 +198,70 @@ void main() {
           if (scenario == 'signaling lost') await socket.close(4401);
         }
       });
-      final engine = InternetPairing(
-        'ws://127.0.0.1:${server.port}',
-        peerFactory: (config) async {
-          expect(config, directConfig);
-          return peer;
-        },
-        deadline: Duration(milliseconds: scenario == 'blocked' ? 300 : 9000),
-      );
+      final origin = 'ws://127.0.0.1:${server.port}';
+      Future<RTCPeerConnection> create(Map<String, dynamic> config) async {
+        expect(config, directConfig);
+        return peer;
+      }
+
+      final engine = scenario == 'blocked'
+          ? InternetPairing(
+              origin,
+              peerFactory: create,
+              deadline: const Duration(milliseconds: 300),
+            )
+          : InternetPairing(origin, peerFactory: create);
       final room = await engine.open(null);
       final socket = await web.future;
       await room.waitForJoin();
-      final pairing = room.connect(invite, 'Local');
+      // Keep real loopback I/O. Scale the production negotiation timers by
+      // 1/20 so the slow cases do not add minutes to each test run.
+      final timed = scenario == 'slow progress' || scenario.endsWith('timeout');
+      Duration? fired;
+      final pairing = runZoned(
+        () => room.connect(invite, 'Local'),
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (!timed || duration.inSeconds < 30) {
+              return parent.createTimer(zone, duration, callback);
+            }
+            return parent.createTimer(zone, duration ~/ 20, () {
+              fired = duration;
+              callback();
+            });
+          },
+        ),
+      );
+      if (timed) {
+        final expired = scenario.endsWith('timeout')
+            ? expectLater(pairing, throwsA(isA<DirectConnectionFailed>()))
+            : null;
+        await until(() => peer.remote);
+        if (scenario != 'idle timeout') {
+          await Future<void>.delayed(const Duration(milliseconds: 1400));
+          socket.add(
+            jsonEncode({
+              'type': 'ice',
+              'candidate': _candidate,
+              'sig': signalProof(invite, false, 'ice', _candidate),
+            }),
+          );
+          await until(() => peer.candidates.isNotEmpty);
+          await Future<void>.delayed(const Duration(milliseconds: 1400));
+        }
+        if (scenario == 'absolute timeout') {
+          peer.onIceCandidate!(RTCIceCandidate(_candidate, '0', 0));
+        }
+        if (expired != null) {
+          await expired.timeout(const Duration(milliseconds: 2400));
+          expect(
+            fired,
+            Duration(seconds: scenario == 'absolute timeout' ? 90 : 40),
+          );
+          expect(peer.disposed, isTrue);
+          return;
+        }
+      }
       if (scenario == 'tampered answer' ||
           scenario == 'relay in SDP' ||
           scenario == 'signaling lost') {

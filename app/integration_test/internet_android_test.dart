@@ -27,8 +27,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       final phone = AndroidPeer(device!, tester);
       late RTCPeerConnection peer;
+      expect(signalingOrigin, 'wss://global-send.tojeevansingh.workers.dev');
       final service = InternetPairing(
-        const String.fromEnvironment('UFT_SIGNALING'),
+        signalingOrigin,
         peerFactory: (config) async =>
             peer = await createPeerConnection(config),
       );
