@@ -12,6 +12,10 @@ void main() {
       final output = prepareCheck(Directory.current);
       addTearDown(() => output.deleteSync(recursive: true));
       final app = Directory(p.join(output.path, 'android', 'app'));
+      expect(
+        File(p.join(output.path, 'assets', 'logo.png')).existsSync(),
+        isTrue,
+      );
       final gradle = File(p.join(app.path, 'build.gradle.kts'))
           .readAsStringSync();
       expect(gradle, contains('namespace = "com.jeerovan.uft.locatecheck"'));
@@ -31,6 +35,7 @@ void main() {
       final manifest = File(
         p.join(app.path, 'src', 'main', 'AndroidManifest.xml'),
       ).readAsStringSync();
+      expect(manifest, contains('android:label="UFT Location Check"'));
       expect(manifest, contains(r'${applicationId}.received'));
       expect(manifest, isNot(contains('com.jeerovan.universal_file_transfer')));
     },

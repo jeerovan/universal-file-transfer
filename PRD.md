@@ -1,4 +1,4 @@
-# Universal File Transfer · Product requirements
+# GlobalSend · Product requirements
 
 ## Outcome
 

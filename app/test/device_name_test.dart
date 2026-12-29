@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:universal_file_transfer/device_name.dart';
 import 'package:universal_file_transfer/discovery.dart';
 import 'package:universal_file_transfer/invitation.dart';
@@ -25,6 +26,28 @@ void main() {
       await expectLater(again.save('bad\nname'), throwsFormatException);
       expect(again.value, 'Debian Desk');
     },
+  );
+
+  test(
+    'Windows keeps the saved device name after the GlobalSend rename',
+    () async {
+      final root = await Directory.systemTemp.createTemp('uft-upgrade-');
+      addTearDown(() => root.delete(recursive: true));
+      final old = await Directory(p.join(root.path, 'universal_file_transfer'))
+          .create();
+      final current = await Directory(p.join(root.path, 'GlobalSend')).create();
+      await DeviceNames(() async => old).save('Mint Falcon');
+
+      DeviceNames launch() => DeviceNames(() async => current);
+      final upgraded = launch();
+      await upgraded.load();
+      expect(upgraded.value, 'Mint Falcon');
+      await upgraded.save('Blue Fox');
+      final restarted = launch();
+      await restarted.load();
+      expect(restarted.value, 'Blue Fox');
+    },
+    skip: !Platform.isWindows,
   );
 
   test('QR invitations carry an optional public name', () {

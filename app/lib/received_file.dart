@@ -5,12 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_name.dart';
 import 'lan.dart';
 
 const _files = MethodChannel('com.jeerovan.uft/files');
 
 String get defaultLocation => defaultTargetPlatform == TargetPlatform.iOS
-    ? 'Files → Universal File Transfer'
+    ? 'Files → $appName'
     : 'Downloads';
 
 final _locations = Expando<String>();

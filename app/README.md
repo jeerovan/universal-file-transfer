@@ -1,4 +1,4 @@
-# Universal File Transfer
+# GlobalSend
 
 Run commands from this directory. Install Flutter, run `flutter pub get`, then `flutter run -d windows` or choose an attached native target from `flutter devices`. Package installation and builds can require internet access. The local transfer itself uses local sockets only.
 
@@ -59,7 +59,7 @@ Each acceptance downloads the selected files, even if they were received before.
 | Platform | Documents and other files | Photos and videos |
 | --- | --- | --- |
 | Android | My Files → Downloads | Gallery, in Pictures or Movies |
-| iOS | Files → On My iPhone or iPad → Universal File Transfer | Photos |
+| iOS | Files → On My iPhone or iPad → GlobalSend | Photos |
 | Windows, macOS and Linux | System Downloads folder | System Downloads folder |
 
 Look under each file on the receipt for its location. If the mobile gallery cannot accept a photo or video, look in the document location for that platform. The app requests permission to add to Photos on iOS. Android 10 and earlier may ask for storage permission. On desktop, use **Show in folder** to open the exact destination, including redirected Downloads folders.

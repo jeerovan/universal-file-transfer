@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFF9E9" />
+        </shape>
+    </background>
+    <foreground>
+        <!-- Keep the four dots inside the launcher mask's safe area. -->
+        <inset android:drawable="@drawable/launcher_logo" android:inset="10%" />
+    </foreground>
+</adaptive-icon>

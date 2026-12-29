@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
+import 'app_name.dart';
+
 // Public display aliases only. Never use a hostname, account or hardware ID.
 class DeviceNames {
   DeviceNames(this._directory);
@@ -48,8 +50,22 @@ class DeviceNames {
     return '$color $animal';
   }
 
-  Future<File> _file() async =>
-      File(p.join((await _directory()).path, 'device-name.txt'));
+  Future<File> _file() async {
+    const name = 'device-name.txt';
+    final folder = await _directory();
+    final file = File(p.join(folder.path, name));
+    // Windows path_provider derives this folder from the EXE's ProductName.
+    // Keep existing installations on their original alias file across updates.
+    if (Platform.isWindows &&
+        p.basename(folder.path) == appName &&
+        !await file.exists()) {
+      final previous = File(
+        p.join(folder.parent.path, 'universal_file_transfer', name),
+      );
+      if (await previous.exists()) return previous;
+    }
+    return file;
+  }
 
   Future<void> load() async {
     try {

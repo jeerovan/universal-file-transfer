@@ -82,7 +82,7 @@ void main() {
   ) async {
     await render(tester);
     final location = defaultTargetPlatform == TargetPlatform.iOS
-        ? 'Files → Universal File Transfer'
+        ? 'Files → GlobalSend'
         : 'Downloads';
     expect(find.textContaining(location), findsOneWidget);
     await tap(tester, 'report.txt');

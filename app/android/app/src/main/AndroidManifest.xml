@@ -14,7 +14,7 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:requestLegacyExternalStorage="true"
-        android:label="Universal File Transfer"
+        android:label="GlobalSend"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <provider

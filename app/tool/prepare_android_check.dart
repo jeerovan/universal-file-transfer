@@ -25,7 +25,7 @@ Directory prepareCheck(Directory app) {
     } else if (relative.endsWith('AndroidManifest.xml')) {
       target.writeAsStringSync(
         file.readAsStringSync().replaceAll(
-          'android:label="Universal File Transfer"',
+          'android:label="GlobalSend"',
           'android:label="UFT Location Check"',
         ),
       );
@@ -36,6 +36,7 @@ Directory prepareCheck(Directory app) {
 
   for (final path in [
     'lib',
+    'assets',
     'licenses',
     'pubspec.yaml',
     'pubspec.lock',

@@ -9,6 +9,28 @@ import 'package:universal_file_transfer/qr_image.dart';
 import 'package:universal_file_transfer/transfer_model.dart';
 
 void main() {
+  testWidgets(
+    'GlobalSend logo keeps its space beside the title and rename action',
+    (tester) async {
+      await tester.pumpWidget(const MainApp());
+      final logo = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).image?.image ==
+                const AssetImage('assets/logo.png'),
+      );
+      expect(logo, findsOneWidget);
+      expect(tester.getSize(logo), const Size.square(48));
+      expect(find.text('GlobalSend'), findsOneWidget);
+      expect(find.byTooltip('Rename device').hitTestable(), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
   testWidgets('Ivory follows the system while a rename is in progress', (
     tester,
   ) async {
@@ -77,7 +99,11 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const MainApp());
-    final title = find.text('Universal File Transfer');
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
+      'GlobalSend',
+    );
+    final title = find.text('GlobalSend');
     final scan = find.text('Scan QR');
     final top = tester.getTopLeft(title).dy;
     final bottom = tester.getCenter(scan).dy;

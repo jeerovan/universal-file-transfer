@@ -9,7 +9,7 @@ The reverse download workflow in lib/lan.dart adapts the prepare-download offer,
 - packages/core/src/http/dto_v2.rs
 - packages/core/src/http/client/v2.rs
 
-Modified for Universal File Transfer. The native Dart implementation replaces the Rust bridge and browser routes with a pinned, single-use HTTPS session, explicit receiver consent, streamed staging, SHA-256 verification and a save receipt. The protocols are distinct.
+Modified for GlobalSend. The native Dart implementation replaces the Rust bridge and browser routes with a pinned, single-use HTTPS session, explicit receiver consent, streamed staging, SHA-256 verification and a save receipt. The protocols are distinct.
 
 The default destination selection in lib/received_file.dart adapts app/lib/util/native/directories.dart. Mobile gallery fallback follows packages/localsend_isolates/lib/src/task/server/file_saver.dart with verified staging before publication.
 

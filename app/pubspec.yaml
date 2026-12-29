@@ -38,6 +38,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/logo.png
     - licenses/LocalSend.txt
     - licenses/Zstandard.txt
     - THIRD_PARTY_NOTICES.md

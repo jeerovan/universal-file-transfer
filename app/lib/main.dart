@@ -9,6 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_name.dart';
 import 'device_name.dart';
 import 'discovery.dart';
 import 'file_selection.dart';
@@ -75,7 +76,7 @@ class MainApp extends StatelessWidget {
   final OpenRoom? openRoom;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Universal File Transfer',
+    title: appName,
     debugShowCheckedModeBanner: false,
     theme: ivoryTheme(Brightness.light),
     darkTheme: ivoryTheme(Brightness.dark),
@@ -522,22 +523,17 @@ class _TransferPageState extends State<TransferPage> {
   );
 
   Widget _header() {
-    final mark = DecoratedBox(
-      decoration: BoxDecoration(
-        color: _colors.primary,
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Icon(
-          Icons.swap_horiz_rounded,
-          color: _colors.onPrimary,
-          size: 28,
+    const mark = SizedBox.square(
+      dimension: 48,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.all(Radius.circular(15)),
+          image: DecorationImage(image: AssetImage('assets/logo.png')),
         ),
       ),
     );
     const title = Text(
-      'Universal File Transfer',
+      appName,
       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.18),
     );
     final rename = Tooltip(

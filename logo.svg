@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2000" height="2000" viewBox="0 0 1000 1000">
+  <title>Fourfold logo in black on ivory</title>
+  <defs>
+    <g id="arm">
+      <path d="M0 0 C-134 -134 -134 -248 0 -300" stroke="#000" stroke-width="16" stroke-linecap="round" fill="none"/>
+      <circle cx="0" cy="-300" r="52" fill="#000"/>
+    </g>
+  </defs>
+  <rect width="1000" height="1000" fill="#FFF9E9"/>
+  <g transform="translate(500 500)">
+    <use xlink:href="#arm"/>
+    <use xlink:href="#arm" transform="rotate(90)"/>
+    <use xlink:href="#arm" transform="rotate(180)"/>
+    <use xlink:href="#arm" transform="rotate(270)"/>
+  </g>
+</svg>

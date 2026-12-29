@@ -14,6 +14,7 @@ import 'package:universal_file_transfer/transfer_model.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final sample = 'GlobalSend preview. This sample cannot pair devices. ' * 3;
   testWidgets('desktop home preview uses a non-pairing sample', (tester) async {
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: const MainApp()));
@@ -22,9 +23,6 @@ void main() {
     );
     final model =
         tester.widget<ListenableBuilder>(panel).listenable as TransferModel;
-    final sample =
-        'Universal File Transfer preview. This sample cannot pair devices. ' *
-        3;
     final demo = renderCode(sample);
     await tester.pump(const Duration(milliseconds: 600));
     for (var n = 0; n < 100 && model.qr == null; n++) {
@@ -41,6 +39,7 @@ void main() {
     final image = tester.widget<Image>(find.byType(Image));
     expect(identical((image.image as MemoryImage).bytes, demo), isTrue);
     expect(model.discovery!.peers, isEmpty);
+    expect(find.text('GlobalSend'), findsOneWidget);
     expect(find.text('Mint Falcon'), findsOneWidget);
     expect(find.text('Scan QR'), findsNothing);
     expect(find.text('Nearby devices'), findsOneWidget);
@@ -61,9 +60,6 @@ void main() {
       tester,
     ) async {
       const size = Size(390, 844);
-      final sample =
-          'Universal File Transfer preview. This sample cannot pair devices. ' *
-          3;
       final demo = renderCode(sample);
       final key = GlobalKey();
       final original = debugDefaultTargetPlatformOverride;
@@ -108,6 +104,7 @@ void main() {
           final image = tester.widget<Image>(find.byType(Image));
           expect(identical((image.image as MemoryImage).bytes, demo), isTrue);
           expect(model.discovery!.peers, isEmpty);
+          expect(find.text('GlobalSend'), findsOneWidget);
           expect(find.text('Mint Falcon'), findsOneWidget);
           expect(find.text('Scan QR'), findsOneWidget);
           expect(find.text('Nearby devices'), findsNothing);

@@ -1,4 +1,4 @@
-# Universal File Transfer
+# GlobalSend
 
 Pair once to transfer files directly between devices. Use HTTPS on a reachable local network, direct WebRTC across networks, and clear hotspot instructions when neither works. File contents never go through an application relay.
 
@@ -17,7 +17,7 @@ The [Flutter app](app/README.md) targets Android, iOS, Windows, macOS and Linux.
 
 When a LAN listener or internet room is available, the app shows a QR code and its remaining lifetime. To pair across networks, wait for **Internet** or **Local network or internet** on the displaying device. Use **Share QR** to share the current invitation privately and **Scan QR from file** to open a saved PNG or JPEG. On Android and iOS, **Scan QR** also opens the camera. [Pairing instructions](app/README.md#share-a-pairing-code) cover automatic renewal and the Linux save dialog.
 
-On Windows, macOS and Linux, you can also choose a Universal File Transfer device under **Nearby devices** on the same Wi-Fi. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
+On Windows, macOS and Linux, you can also choose a GlobalSend device under **Nearby devices** on the same Wi-Fi. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
 
 Use the pencil beside your device name to rename it. The name stays on this installation and is visible to nearby users while pairing. Keep the app open on both devices for discovery.
 
@@ -34,3 +34,7 @@ The interface follows the system’s light or dark appearance. On phones, pull d
 The application lives in `app/`. The reference snapshots remain outside the build. [Architecture](docs/ARCHITECTURE.md) records the selective LocalSend port and native protocols. The [desktop benchmark](evaluation/README.md) compares [HTTPS and WebRTC on a LAN](docs/TRANSPORT-EVALUATION.md). Native pairing uses a separate development Worker. The website continues to use its own v1 Worker.
 
 No Cloudflare login or deployment configuration is needed to start. Run `flutter pub get` and `flutter run -d windows` from `app/` to try the Windows client.
+
+## App icons
+
+Keep [logo.svg](logo.svg) and the square [logo.png](logo.png) in sync. From `app/`, run `dart tool/generate_icons.dart` to resize the PNG for the shared header, Android, Windows and the Apple icon catalogs. The Linux window uses the bundled header image. A Linux desktop entry can use the SVG as its icon. The [preview test](app/README.md#appearance-and-phone-layout) regenerates the screenshots with a non-pairing QR code.

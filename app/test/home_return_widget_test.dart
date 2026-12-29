@@ -236,9 +236,7 @@ void main() {
       expect(opened, isEmpty);
       await tester.ensureVisible(find.text('complete.txt'));
       expect(
-        find.textContaining(
-          RegExp('Downloads|Files → Universal File Transfer'),
-        ),
+        find.textContaining(RegExp('Downloads|Files → GlobalSend')),
         findsOneWidget,
       );
       await tester.pump();

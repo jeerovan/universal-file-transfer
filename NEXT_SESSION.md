@@ -1,4 +1,4 @@
-# Continue Universal File Transfer
+# Continue GlobalSend
 
 ## Current handoff · 29 December 2026
 

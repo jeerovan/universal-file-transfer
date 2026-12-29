@@ -75,7 +75,7 @@ void main() {
         return;
       }
       final name = 'UFT-WebRTC-${DateTime.now().millisecondsSinceEpoch}.txt';
-      final payload = 'Universal File Transfer test\n' * 18000;
+      final payload = 'GlobalSend WebRTC file test.\n' * 18000;
       final file = await File(p.join(temp.path, name))
           .writeAsString('$name\n$payload');
       await model.selectFiles([file]);

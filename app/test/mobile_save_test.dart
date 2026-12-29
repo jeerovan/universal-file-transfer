@@ -144,7 +144,7 @@ void main() {
     await photo.parent.delete();
     final video = await save('fallback.mp4');
     expect(video.path, p.join(downloads.path, 'fallback.mp4'));
-    expect(savedLocation(video), 'Files → Universal File Transfer');
+    expect(savedLocation(video), 'Files → GlobalSend');
     expect(await video.readAsBytes(), bytes);
   });
 
