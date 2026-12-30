@@ -1,4 +1,4 @@
-package com.jeerovan.universal_file_transfer
+package one.jeero.globalsend
 
 import android.content.Context
 import android.content.Intent

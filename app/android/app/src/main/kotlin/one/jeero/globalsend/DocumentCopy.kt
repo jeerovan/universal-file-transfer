@@ -1,4 +1,4 @@
-package com.jeerovan.universal_file_transfer
+package one.jeero.globalsend
 
 import java.io.File
 import java.io.IOException

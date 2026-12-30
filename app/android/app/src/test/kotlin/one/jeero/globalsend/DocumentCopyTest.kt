@@ -1,4 +1,4 @@
-package com.jeerovan.universal_file_transfer
+package one.jeero.globalsend
 
 import org.junit.Assert.*
 import org.junit.Rule

@@ -8,7 +8,7 @@ class AndroidPeer {
   AndroidPeer(this.device, this.tester);
   final String device;
   final WidgetTester tester;
-  static const package = 'com.jeerovan.universal_file_transfer';
+  static const package = 'one.jeero.globalsend';
   Future<String> shell(List<String> args) async {
     final result = await Process.run('adb', [
       '-s',

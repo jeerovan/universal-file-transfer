@@ -6,7 +6,7 @@ app=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 bundle="$app/build/linux/x64/release/bundle"
 dist="$app/build/distributions"
 name=universal_file_transfer
-desktop=com.jeerovan.universal_file_transfer
+desktop=one.jeero.globalsend
 export ARCH=x86_64 VERSION=0.1.3
 tool=${APPIMAGETOOL:-appimagetool}
 runtime=${APPIMAGE_RUNTIME:?Set APPIMAGE_RUNTIME to the x86_64 type 2 runtime file}

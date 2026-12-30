@@ -2,6 +2,12 @@
 
 Run commands from this directory. Install Flutter, run `flutter pub get`, then `flutter run -d windows` or choose an attached native target from `flutter devices`. Package installation and builds can require internet access. The local transfer itself uses local sockets only.
 
+## Application identity
+
+GlobalSend uses `one.jeero.globalsend` on Android, iOS, macOS, Windows and Linux. Android and Apple platforms treat the new identifier as a separate app. Private settings and app-owned files do not move automatically. Keep the earlier app until you have saved anything you need from it.
+
+On Windows, uninstall the earlier build through Settings before switching IDs. Both installers use the same folder and shortcuts, so the new installer stops if it detects the old registration. On Linux, update pinned shortcuts if they still reference the old desktop entry.
+
 ## Transfer files
 
 1. For offline transfers, join the same private network or connect one device to the other’s hotspot. Allow local network access on the trusted network. For transfers across networks, use [internet-enabled builds](#internet-pairing-in-development) on both devices. Keep both apps open.

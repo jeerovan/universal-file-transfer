@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 
 // The Flutter integration runner can use the Gradle namespace for cleanup on
 // a cold build, even when applicationId differs. Isolate BOTH before building.
-const _app = 'com.jeerovan.universal_file_transfer';
+const _app = 'one.jeero.globalsend';
 const _test = 'com.jeerovan.uft.locatecheck';
 
 void main() {

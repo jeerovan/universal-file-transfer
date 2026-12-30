@@ -1,5 +1,6 @@
 ; Compile against the Flutter release bundle. See app/README.md for prerequisites.
 #define AppVersion "0.1.3"
+#define AppIdentity "one.jeero.globalsend"
 #define Exe "universal_file_transfer.exe"
 #define Bundle "..\build\windows\x64\runner\Release"
 #ifndef VCRedistDir
@@ -10,7 +11,7 @@
 #endif
 
 [Setup]
-AppId=com.jeerovan.universal_file_transfer
+AppId={#AppIdentity}
 AppName=GlobalSend
 AppVersion={#AppVersion}
 AppPublisher=Jeerovan
@@ -48,8 +49,19 @@ Source: "{#VCRedistDir}\vcruntime140.dll"; DestDir: "{app}"
 Source: "{#VCRedistDir}\vcruntime140_1.dll"; DestDir: "{app}"
 
 [Icons]
-Name: "{userprograms}\GlobalSend"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{userdesktop}\GlobalSend"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\GlobalSend"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; AppUserModelID: "{#AppIdentity}"; Tasks: startmenu
+Name: "{userdesktop}\GlobalSend"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; AppUserModelID: "{#AppIdentity}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "Open GlobalSend"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function InitializeSetup(): Boolean;
+begin
+  { The former installer owns the same default folder and shortcuts. }
+  Result := not RegKeyExists(HKCU,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\com.jeerovan.universal_file_transfer_is1');
+  if not Result then
+    SuppressibleMsgBox('An earlier GlobalSend installation uses a different app ID. Uninstall it in Windows Settings, then run this installer again.',
+      mbError, MB_OK, IDOK);
+end;
