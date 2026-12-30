@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:universal_file_transfer/discovery.dart';
@@ -101,6 +103,102 @@ void main() {
     );
   }
 
+  group('copy joining words', () {
+    final writes = <String>[];
+    var failNext = false;
+
+    setUp(() {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      writes.clear();
+      failNext = false;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          writes.add(call.arguments['text'] as String);
+          if (failNext) {
+            failNext = false;
+            throw PlatformException(code: 'clipboard_unavailable');
+          }
+        }
+        return null;
+      });
+    });
+
+    testWidgets('a tap copies all six words without joining', (tester) async {
+      await show(tester);
+      expect(writes, isEmpty);
+      await tester.tap(find.text(_words));
+      await tester.pump();
+      expect(writes, [_words]);
+      expect(home.submissions, isEmpty);
+      expect(find.text('Joining code copied'), findsOneWidget);
+    });
+
+    testWidgets('each mouse click copies the renewed words, not the draft', (
+      tester,
+    ) async {
+      await show(tester);
+      tester.view.physicalSize = const Size(1200, 900);
+      await tester.pump();
+      await tester.enterText(field, 'other device');
+      home.display(_longWords, 300);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(writes, isEmpty);
+      for (var count = 1; count <= 2; count++) {
+        await tester.tap(find.text(_longWords), kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        expect(writes, List.filled(count, _longWords));
+      }
+      expect(find.text('other device'), findsOneWidget);
+      expect(home.submissions, isEmpty);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Joining code copied'), findsNothing);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a press cannot carry over to a new invitation', (
+      tester,
+    ) async {
+      await show(tester);
+      final press = await tester.startGesture(
+        tester.getCenter(find.text(_words)),
+      );
+      home.display(_longWords, 300);
+      await tester.pump();
+      await press.up();
+      await tester.pump();
+      expect(writes, isEmpty);
+      await tester.tap(find.text(_longWords));
+      await tester.pump();
+      expect(writes, [_longWords]);
+    });
+
+    testWidgets(
+      'a clipboard error allows a retry without a false confirmation',
+      (tester) async {
+        await show(tester);
+        failNext = true;
+        await tester.tap(find.text(_words));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Joining code copied'), findsNothing);
+        expect(
+          find.text('Couldn’t copy the joining code. Try again.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(_words));
+        await tester.pump();
+        expect(writes, [_words, _words]);
+        expect(find.text('Joining code copied'), findsOneWidget);
+      },
+    );
+  });
+
   testWidgets('pairing keeps the big QR between the status and joining code', (
     tester,
   ) async {
@@ -181,7 +279,10 @@ void main() {
       expect(find.text('Other device’s six words'), findsOneWidget);
       expect(shortcutHint, findsNothing);
       await tester.enterText(field, 'partial');
+      await tester.pumpAndSettle();
+      expect(join.hitTestable(), findsOneWidget);
       await tester.tap(join);
+      expect(home.submissions, ['partial']);
       await tester.tap(join);
       await tester.pump();
       expect(home.submissions, ['partial']);

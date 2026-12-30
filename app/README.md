@@ -16,7 +16,9 @@ A LAN session shares up to three HTTPS data connections across the selected file
 
 ### Join with six words
 
-While the internet invitation is live, six temporary words, an entry field and **Join** appear below the QR. Enter them in order on the other device. For example, `apple river planet garden ocean sun` can be entered as `appl rive plan gard ocea sun`. Use the first four letters or the full word, including all letters of shorter words. Case, spaces and hyphens are handled automatically. Only use the words shown by GlobalSend. Share them privately, just like a QR invitation. A successful pairing consumes both.
+While the internet invitation is live, six temporary words, an entry field and **Join** appear below the QR. Tap or click the words to copy all six to the clipboard. Share them privately, just like a QR invitation. A successful pairing consumes both.
+
+On the other device, paste the words or type them in order. For example, `apple river planet garden ocean sun` can be entered as `appl rive plan gard ocea sun`. Use the first four letters or the full word, including all letters of shorter words. Case, spaces and hyphens are handled automatically. Only use the words shown by GlobalSend.
 
 Wi-Fi and a phone’s hotspot work without internet. A desktop on Ethernet can also display a QR for a phone connected to the same LAN. Without a usable local address or a live internet invitation the app suggests a hotspot. Join it from the other device or connect both to the same Wi-Fi. The local QR appears automatically.
 
@@ -82,7 +84,7 @@ The [light](../docs/mobile-ivory-light.png) and [dark](../docs/mobile-ivory-dark
 
 ## Package the x64 desktop release
 
-Start in `app/` on each build host. Use a clean release tree for the intended revision, run the checks below, then package it. The scripts consume the existing bundle and write to `app/build/distributions/` relative to the repository root. Both package names use `0.1.2` for app version `0.1.2+3`. Update both scripts and the installer version fields together when cutting a new version. Copy verified artifacts out of `app/build/` before running `flutter clean`.
+Start in `app/` on each build host. Use a clean release tree for the intended revision, run the checks below, then package it. The scripts consume the existing bundle and write to `app/build/distributions/` relative to the repository root. Both package names use `0.1.3` for app version `0.1.3+4`. Update both scripts and the installer version fields together when cutting a new version. Copy verified artifacts out of `app/build/` before running `flutter clean`.
 
 ### Windows installer
 
@@ -109,7 +111,7 @@ APPIMAGE_RUNTIME="$HOME/packaging-tools/runtime-x86_64" \
 APPIMAGE_EXTRACT_AND_RUN=1 bash linux/build-appimage.sh
 ```
 
-The AppImage includes the release bundle and uses the host's system libraries, including GTK. Test on each intended distribution. After downloading, run `chmod +x GlobalSend-0.1.2-Linux-x86_64.AppImage`, then launch it. Where FUSE mounting is unavailable, try `./GlobalSend-0.1.2-Linux-x86_64.AppImage --appimage-extract-and-run`.
+The AppImage includes the release bundle and uses the host's system libraries, including GTK. Test on each intended distribution. After downloading, run `chmod +x GlobalSend-0.1.3-Linux-x86_64.AppImage`, then launch it. Where FUSE mounting is unavailable, try `./GlobalSend-0.1.3-Linux-x86_64.AppImage --appimage-extract-and-run`.
 
 ## Checks
 

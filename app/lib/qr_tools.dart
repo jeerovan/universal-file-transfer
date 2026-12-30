@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show pi;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ivory_palette.dart';
@@ -58,6 +59,22 @@ class _QrInvitationState extends State<QrInvitation> {
     _ticker?.cancel();
     _draft.dispose();
     super.dispose();
+  }
+
+  Future<void> _copyCode(String code) async {
+    if (widget.model.joiningCode != code) return;
+    var message = 'Joining code copied';
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+    } on Exception {
+      message = 'Couldn’t copy the joining code. Try again.';
+    }
+    if (!mounted || widget.model.joiningCode != code) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
   }
 
   @override
@@ -126,22 +143,28 @@ class _QrInvitationState extends State<QrInvitation> {
                 ),
         ),
         if (code != null) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 14),
-            child: Semantics(
-              label: 'Your joining code',
-              child: Text(
-                code,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w600,
-                  height: 1.25,
+          Semantics(
+            button: true,
+            label: 'Copy joining code',
+            child: InkWell(
+              // Discard a press that started on a previous invitation.
+              key: ObjectKey(code),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _copyCode(code),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14, bottom: 18),
+                child: Text(
+                  code,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                    height: 1.25,
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 18),
           JoinCodeInput(controller: _draft, onJoin: widget.onJoin),
         ],
       ],
