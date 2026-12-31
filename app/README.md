@@ -132,6 +132,67 @@ flutter test --no-pub -d windows integration_test/desktop_test.dart
 
 The two-process checks pipe a QR PNG to a child process, write 8 MiB and compare every byte. The first maps a test QR address to loopback. The second uses real private interfaces. The desktop test launches the production entry point with file-dialog choices supplied by a fixture and a peer using the transfer library. For Linux use `-d linux`. The LAN checks require a usable private address. Neither substitutes for a separate phone and computer with internet disconnected.
 
+### Apple builds and transfers
+
+Use Flutter 3.50.2 with Dart 3.14.2 to reproduce [GS-APPLE-1](../docs/IMPLEMENTATION.md#gs-apple-1--apple-verification--30-december-2026). The project requires Dart `^3.14.2`. On this Mac, prepend `/Volumes/JS/Apps/flutter-3.50.2/bin` to `PATH` in each test shell. Both Apple targets use Swift Package Manager. Allow time for the first WebRTC download. Keep the locked versions and the upstream checksum.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter build macos --debug --no-pub
+flutter build macos --release --no-pub
+codesign --verify --deep --strict build/macos/Build/Products/Release/GlobalSend.app
+open build/macos/Build/Products/Release/GlobalSend.app
+flutter build ios --simulator --debug --no-pub
+flutter build ios --release --no-codesign --no-pub
+```
+
+The Mac target requires macOS 12 or newer. iOS requires 15 or newer. The last command only compiles the device bundle. Installing on an iPhone requires a signing identity and profile authorizing the app's entitlements. Keep the team and provisioning material outside the repository.
+
+For Mac App Store archives, keep signing settings on the Runner target. Passing `CODE_SIGN_IDENTITY` and `DEVELOPMENT_TEAM` globally to `xcodebuild` also signs Swift package resources. Xcode can leave those development signatures in a distribution export, causing ITMS-90284 after online validation succeeds.
+
+In a private build copy, put these Release settings in the ignored `macos/Runner/Configs/AppStore.local.xcconfig`, replacing the team placeholder locally. Keep the directory private, use `umask 022` for Xcode and disable automatic version management. A restrictive export mask can leave the embedded profile readable only by root.
+
+```xcconfig
+DEVELOPMENT_TEAM[config=Release] = YOUR_TEAM_ID
+CODE_SIGN_IDENTITY[config=Release] = Apple Development
+ENABLE_HARDENED_RUNTIME[config=Release] = YES
+```
+
+Archive the normal Runner Release scheme for generic macOS with automatic signing. Export for App Store Connect, then inspect the signed installer in a fresh private directory. Run from `app/`, with `pkg` set to the installer path and `work` to the private directory.
+
+```sh
+pkgutil --check-signature "$pkg"
+pkgutil --expand-full "$pkg" "$work/expanded"
+python3 -B tool/verify_macos_store.py "$work/expanded/one.jeero.globalsend.pkg/Payload/GlobalSend.app"
+```
+
+The check requires the three locked Swift package privacy bundles to be intact and sealed by the app. Review the expected bundle list when dependencies change. Validate with Apple, then confirm processing in TestFlight after upload.
+
+The local-network permission prompt and Apple's [multicast entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) cover different operations. iOS needs the entitlement for GlobalSend's broadcast and multicast discovery. A development copy without it can exercise QR pairing, pinned unicast HTTPS and direct WebRTC. Leave the project entitlement in place. Verify the signed app and its profile before testing discovery on a phone.
+
+Run the following tests on an idle Mac with a private LAN address and a booted iPhone simulator. Set `SIMULATOR_ID` to its identifier from `flutter devices`. For a clean checkout, the Android isolation unit test also needs the ignored Gradle wrapper. If missing, restore only `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar` under `android/` from the matching Flutter SDK's `bin/cache/artifacts/gradle_wrapper/`.
+
+```sh
+flutter test --no-pub -d macos --dart-define=UFT_WIFI_CHECK=true integration_test/desktop_test.dart
+flutter test --no-pub -d macos --dart-define=UFT_CODE_CHECK=true integration_test/desktop_test.dart
+flutter test --no-pub -d "$SIMULATOR_ID" integration_test/dual_route_test.dart
+```
+
+The dual-route suite first opens two successive TLS listeners, pairs with each and rejects a stale certificate pin. The other cases use the native interface list. A wrong pin or declined QR must never trigger an internet join. Only the unreachable route tries that fallback. On a cold launch, record whether the first visible QR renews while the network is settling. Keep a separate test for scanning the first visible invitation immediately.
+
+For the paired run, start macOS first. Wait for `Apple test ready for simulator`, then run the second command in a separate terminal from the same directory. Use the same available loopback port in both commands and leave the Flutter test runner free until both finish.
+
+```sh
+flutter test --no-pub -d macos --dart-define=GS_APPLE_TEST_PORT=52371 integration_test/apple_transfer_test.dart
+flutter test --no-pub -d "$SIMULATOR_ID" --dart-define=GS_APPLE_TEST_PORT=52371 integration_test/apple_transfer_test.dart
+```
+
+The default run disables signaling. To exercise the live direct WebRTC route, add `--dart-define=GS_APPLE_WEBRTC=true` to both commands. That fixture omits local endpoints and checks the selected ICE candidates. Loopback carries the QR image or word shortcuts and synchronizes steps. File bytes and receipts use the paired session. The test supplies synthetic selections and writes to temporary subdirectories of Downloads and Documents. It does not exercise a camera or native file dialog.
+
+Integration tests replace the debug entry point. Rebuild ordinary app bundles before manual testing. Check both Mac bundles with `codesign --verify --deep --strict`. If a previous test's nested framework fails verification, quit that test, move its generated Debug app aside and rebuild. Preserve user data and shared caches.
+
+For a local hardened Mac check, sign all embedded frameworks and the app with the same Developer ID Application identity. Use the five release entitlements, keep library validation enabled and verify all architectures. Recheck WebRTC loading, a picker send, Downloads and both Finder receipt actions on the signed build. A locally launched copy still needs [notarization and a Gatekeeper check](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) before direct distribution.
+
 ### Opening a verified file
 
 The desktop integration test checks which saved rows can be opened and verifies the missing-file dialog. Set the test process environment variable `UFT_OPEN_CHECK=1` to also launch the system text viewer with a generated file. On Linux use `-d linux` with a graphical session and an associated text viewer.

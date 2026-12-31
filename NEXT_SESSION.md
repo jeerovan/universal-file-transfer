@@ -1,6 +1,22 @@
 # Continue GlobalSend
 
-## Current handoff · 29 December 2026
+## Current handoff · 31 December 2026
+
+Apple verification is in progress. The Apple builds used `172e6f3` with the changes recorded in [GS-APPLE-1](docs/IMPLEMENTATION.md#gs-apple-1--apple-verification--30-december-2026). Keep `0.1.3+4`, `one.jeero.globalsend` and the existing lockfile. Follow the [Apple build commands](app/README.md#apple-builds-and-transfers) with Flutter 3.50.2 and Dart 3.14.2. Build on healthy storage from a clean output directory. The original build on the external drive was interrupted by I/O errors. After reboot the worktree and Git objects checked out, and the fresh Apple builds and tests ran on internal storage.
+
+**Mac App Store** — Resubmitted macOS 0.1.3 (4) on 31 December 2026 at 08:10 IST. App Store Connect confirmed **Waiting for Review**. After the automated rejection, we explained `com.apple.security.network.server` in the reply, App Review Information and App Sandbox Information. The same build retains incoming LAN pairing, transfers and discovery. See the [submission record and reproduction steps](docs/IMPLEMENTATION.md#gs-apple-1--mac-app-store-review--30-december-2026). Check Apple's next response before taking further action. Manual release remains selected. Do not release the app without the owner's approval. iOS remains at **Prepare for Submission**.
+
+See the [TestFlight record](docs/IMPLEMENTATION.md#gs-apple-1--testflight--30-december-2026). Apple processed macOS and iOS 0.1.3 (4). Both show Testing in GlobalSend Internal with one tester and manual distribution. The first Mac upload failed processing with ITMS-90284 even after online validation. Use [Runner-only signing and the installer check](app/README.md#apple-builds-and-transfers). The latest private artifacts are in `dist/GlobalSend-0.1.3+4-TestFlight/`.
+
+The installed Mac and physical iPhone betas transferred a 12,728-byte text file in both directions during one session. The owner joined from the Mac with the iPhone invitation. Both receipts opened the file, and the returned bytes matched. The Mac beta also passed Nearby pairing with a discovery-enabled iOS simulator.
+
+With the Redmi 7 on cellular data, the owner confirmed that the physical iPhone beta paired using both six words and QR scanning. File transfers succeeded in both directions across separate networks. On the fully offline Redmi hotspot, QR pairing and file transfers also succeeded, and the six-word controls disappeared as expected.
+
+Remaining iPhone checks include the first QR code after a cold launch and invitation renewal after the app resumes on a different network.
+
+The iOS beta is internal only. The owner approved omitting discovery in a private build copy. The normal checkout retains multicast. For the full build, wait for Apple approval, verify the App ID and profiles, and obtain approval for a new build number. Do not reuse build 4. Retest physical nearby pairing with that build. The Mac review authorization did not cover iOS submission, an entitlement request, certificate revocation or notarization.
+
+The iOS 0.1.3 App Review notes now explain incoming HTTPS connections, offline QR testing and multicast discovery. Before submitting a future build, check that the discovery instructions match its signed entitlements and the physical device test results.
 
 All platforms show status and expiry above the current QR. [Six-word pairing](app/README.md#join-with-six-words) appears with a live internet room. Enter the words or four-letter shortcuts and press **Join**. Offline devices keep the QR and can use nearby discovery over Wi-Fi or Ethernet.
 
@@ -10,7 +26,7 @@ The app in `app/` pairs before file selection. Phones show a QR above **Scan QR*
 
 Read the [transport evaluation](docs/TRANSPORT-EVALUATION.md) and SESSION-25 through SESSION-34 in the [implementation plan](docs/IMPLEMENTATION.md) before extending the transfer engine. The app prefers pinned HTTPS locally and can use direct WebRTC with the [GlobalSend Worker](signaling/README.md) for native v2 signaling. Test the save receipt during process shutdown before changing how the app closes a session.
 
-**Accept** saves the selected files to their [default locations](app/README.md#sending-the-same-file-again) after verification. Check native saves on iOS, macOS, Linux and older Android versions next. Follow the [isolated Android test instructions](app/README.md#android-receive-checks) to protect existing app data.
+**Accept** saves the selected files to their [default locations](app/README.md#sending-the-same-file-again) after verification. The Mac Downloads and iPhone Documents checks passed. Verify native Photos permission outcomes, camera and picker access on a physical iPhone. Follow the [isolated Android test instructions](app/README.md#android-receive-checks) to protect existing app data.
 
 The [one versus three HTTPS comparison](docs/PARALLEL-HTTPS.md) used an earlier prototype. The app now shares three HTTPS request slots across approved files and splits each file strictly above 50,000,000 bytes into three ranges when supported. The original experimental patch is historical. Limit new test files to 1 GB (1000 decimal MB) each.
 

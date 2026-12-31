@@ -232,6 +232,21 @@ const _documents = {
   '.gz',
 };
 
+Future<void> showReceivedFolder(File file) async {
+  final folder = file.absolute.parent.path;
+  if (defaultTargetPlatform == TargetPlatform.macOS) {
+    // Ask NSWorkspace directly. A detached open process can start without
+    // ever bringing Finder forward from the sandbox.
+    if (await _files.invokeMethod<bool>('open', folder) != true) {
+      throw const FileSystemException('Could not open the saved folder.');
+    }
+    return;
+  }
+  await Process.start(Platform.isWindows ? 'explorer.exe' : 'xdg-open', [
+    folder,
+  ], mode: ProcessStartMode.detached);
+}
+
 /// Returns a user-facing explanation only if opening failed.
 Future<String?> openReceivedFile(File file, bool Function() current) async {
   const failure =

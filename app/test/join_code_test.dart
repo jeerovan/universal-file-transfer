@@ -27,6 +27,17 @@ class _WaitingRoom implements PairingRoom {
   }
 }
 
+// Observe the handoff to signaling without establishing a WebRTC connection.
+class _JoiningRoom extends _WaitingRoom {
+  Invitation? received;
+
+  @override
+  Future<FileSession> connect(Invitation invite, String? name) async {
+    received = invite;
+    throw Unreachable();
+  }
+}
+
 // Simulate only the Wi-Fi datagram exchange. The listener, certificate pin,
 // application model, HTTPS and session are the production implementations.
 class _Link extends WifiDiscovery {
@@ -69,6 +80,32 @@ class _Disconnected extends _Link {
 }
 
 void main() {
+  test('six words reach the remote room without nearby discovery', () async {
+    final remote = JoinCode.generate();
+    final room = _JoiningRoom();
+    RoomTicket? requested;
+    final guest = TransferModel(
+      addresses: () async => ['127.0.0.1'],
+      openRoom: (ticket) async {
+        if (ticket == null) return _WaitingRoom();
+        requested = ticket;
+        return room;
+      },
+    );
+    addTearDown(guest.dispose);
+    guest.start(const Stream.empty());
+    for (var i = 0; i < 200 && guest.joiningCode == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(guest.joiningCode, isNotNull);
+    expect(guest.qr, isNotNull);
+    expect(await guest.joinByCode(remote.display), isNull);
+    expect(requested?.id == remote.ticket.id, isTrue);
+    expect(requested?.join == remote.ticket.join, isTrue);
+    expect(room.received?.room?.id == remote.ticket.id, isTrue);
+    expect(room.received?.endpoints, isEmpty);
+  });
+
   test(
     'Join reports a removed adapter when no internet route exists',
     () async {

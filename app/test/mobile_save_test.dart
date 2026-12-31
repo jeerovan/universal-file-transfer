@@ -25,6 +25,7 @@ void main() {
   late List<String> calls;
   late bool denied;
   late bool cancelDuringPermission;
+  File? rejectedPreview;
   const bytes = [5, 12, 255, 1];
   setUp(() async {
     root = await Directory.systemTemp.createTemp('uft-gallery-');
@@ -33,6 +34,7 @@ void main() {
     calls = [];
     denied = false;
     cancelDuringPermission = false;
+    rejectedPreview = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call.method);
@@ -42,8 +44,10 @@ void main() {
           }
           if (call.method == 'scan') return null;
           final args = call.arguments as Map;
-          expect(await File(args['path'] as String).readAsBytes(), bytes);
+          final file = File(args['path'] as String);
+          expect(await file.readAsBytes(), bytes);
           if (denied || args['video'] == true) {
+            if (call.method == 'addPhoto') rejectedPreview = file;
             throw PlatformException(code: 'denied');
           }
           if (call.method == 'galleryDirectory') return gallery.path;
@@ -146,6 +150,9 @@ void main() {
     expect(video.path, p.join(downloads.path, 'fallback.mp4'));
     expect(savedLocation(video), 'Files → GlobalSend');
     expect(await video.readAsBytes(), bytes);
+    final preview = rejectedPreview!;
+    expect(await preview.exists(), isFalse);
+    expect(await preview.parent.exists(), isFalse);
   });
 
   test(

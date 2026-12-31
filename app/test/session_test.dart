@@ -321,6 +321,40 @@ void main() {
   );
 
   test(
+    'a batch preserves both Unicode spellings and occupied suffixes',
+    () async {
+      const composed = 'caf\u00e9';
+      const decomposed = 'cafe\u0301';
+      final other = await root.createTemp('other-');
+      final sources = [
+        await first.copy(p.join(root.path, '$composed.txt')),
+        await second.copy(p.join(other.path, '$decomposed.txt')),
+        await File(p.join(root.path, '$composed (3).txt')).writeAsString('3'),
+      ];
+      final previous = await File(p.join(dest.path, '$composed.txt'))
+          .writeAsString('previous');
+      final sibling = await File(p.join(dest.path, '$composed (2).txt'))
+          .writeAsString('unrelated');
+      final saved = <String, File>{};
+      scanner.onSaved = (id, file) => saved[id] = file;
+      await display.offer(sources);
+      await until(() => scanner.incoming);
+      final offers = scanner.files;
+      await scanner.accept(dest, {for (final offer in offers) offer.id});
+      await until(() => scanner.files.isEmpty && display.files.isEmpty);
+
+      expect(saved, hasLength(3));
+      for (final offer in offers) {
+        final bytes = await saved[offer.id]!.readAsBytes();
+        expect(sha256.convert(bytes).toString(), offer.hash);
+      }
+      expect(await previous.readAsString(), 'First');
+      expect(await sibling.readAsString(), 'unrelated');
+      expect(await dest.list().length, 4);
+    },
+  );
+
+  test(
     'SHA-256 identifies content while every copy needs its own approval',
     () async {
       final changed = await Directory(p.join(root.path, 'different')).create();

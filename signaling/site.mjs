@@ -32,7 +32,7 @@ function document(title, description, path, content) {
   <footer class="wrap">
     <span>© 2026 Jeerovan</span>
     <a href="/privacy">Privacy policy</a>
-    <a href="${repo}/issues">Support ${external}</a>
+    <a href="/support">Support</a>
   </footer>
 </body>
 </html>`
@@ -118,14 +118,40 @@ const privacy = document('Privacy policy — GlobalSend',
     <p>You can delete saved files and QR images in your file manager or photo library. Clear app data where supported to remove local settings. Uninstalling the app may leave files in shared folders or your photo library.</p>
 
     <h2>This website and other services</h2>
-    <p>This site does not set tracking cookies. Cloudflare hosts it and processes web requests, including IP addresses and browser information, to deliver and protect the service. See the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a>. Desktop downloads and project support open GitHub, which handles those visits under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</p>
+    <p>This site does not set tracking cookies. Cloudflare hosts it and processes web requests, including IP addresses and browser information, to deliver and protect the service. See the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a>. Desktop downloads and the public issue tracker open GitHub, which handles those visits under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</p>
 
     <h2>Contact and changes</h2>
-    <p>For privacy questions, contact Jeerovan through the <a href="${repo}/issues">GlobalSend issue tracker</a>. Posts are public. Never post private information, file contents, network details or QR codes there.</p>
+    <p>For privacy questions, email Jeerovan using the address on the <a href="/support">GlobalSend support page</a>. Please leave out file contents, network details, QR codes and six-word invitations.</p>
     <p>We will update this page and its effective date when our practices change.</p>
   </article>`)
 
-const pages = new Map([['/', home], ['/privacy', privacy], ['/privacy/', privacy]])
+const support = document('GlobalSend support',
+  'Contact GlobalSend support for help pairing devices, transferring files or finding a saved file.', '/support', `
+  <article class="policy">
+    <a class="back" href="/">← GlobalSend</a>
+    <h1>GlobalSend support</h1>
+    <p class="lead">Need help with a transfer? Email <a href="mailto:jeerovan@gmail.com">jeerovan@gmail.com</a>.</p>
+    <p>Tell us which devices, operating systems and GlobalSend versions you used, what you tried and what happened. Leave out QR codes, six-word invitations, network addresses, file names and file contents.</p>
+
+    <h2>Having trouble connecting?</h2>
+    <ul>
+      <li>Open GlobalSend on both devices and keep it in the foreground. For local transfers, use the same network and allow local network access when prompted.</li>
+      <li>If an invitation expired, scan the current QR code or enter the new six words. Word pairing needs internet access on both devices.</li>
+      <li>If the network blocks a direct connection, connect both devices to the same Wi-Fi network or hotspot and pair again.</li>
+    </ul>
+
+    <h2>Where did my file go?</h2>
+    <p>Tap or click the file on the transfer receipt to open it. On a computer, check Downloads. On iPhone or iPad, look in Photos or open Files and choose On My iPhone or On My iPad, then GlobalSend. On Android, check Downloads or your gallery.</p>
+
+    <h2>Report a bug or suggest a feature</h2>
+    <p>You can also use the <a href="${repo}/issues">GitHub issue tracker</a>. Reports are public, so please leave out personal details. For privacy questions, use the email address above.</p>
+  </article>`)
+
+const pages = new Map([
+  ['/', home],
+  ['/privacy', privacy], ['/privacy/', privacy],
+  ['/support', support], ['/support/', support],
+])
 const headers = {
   'Content-Type': 'text/html; charset=utf-8',
   'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",

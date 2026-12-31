@@ -906,7 +906,7 @@ class _SessionBatch {
   List<Offer> files = const [];
   List<Offer>? selected;
   List<_Part> jobs = const [];
-  Directory? folder;
+  _Staging? folder;
   int bytes = 0, finished = 0, acknowledged = 0;
   int nextFile = 0;
   Future<void>? verification;

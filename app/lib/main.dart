@@ -299,18 +299,6 @@ class _TransferPageState extends State<TransferPage> {
     if (mounted && current()) await model.accept(folder);
   }
 
-  Future<void> _reveal(List<File> files) async {
-    await Process.start(
-      Platform.isWindows
-          ? 'explorer.exe'
-          : Platform.isMacOS
-          ? 'open'
-          : 'xdg-open',
-      [files.first.parent.path],
-      mode: ProcessStartMode.detached,
-    );
-  }
-
   Future<void> _open(File file, bool Function() current) async {
     bool active() => mounted && current();
     if (opening != null || !active()) return;
@@ -630,7 +618,7 @@ class _TransferPageState extends State<TransferPage> {
                   ? null
                   : () {
                       if (identical(stop.files, model.lastStop?.files)) {
-                        _pick(() => _reveal(stop.files));
+                        _pick(() => showReceivedFolder(stop.files.first));
                       }
                     },
               icon: const Icon(Icons.folder_open_outlined),
@@ -1131,7 +1119,7 @@ class _TransferPageState extends State<TransferPage> {
               action(
                 'Show in folder',
                 Icons.folder_open_outlined,
-                () => _pick(() => _reveal(m.savedFiles)),
+                () => _pick(() => showReceivedFolder(m.savedFiles.first)),
               ),
             if (m.canRetry) action('Try again', Icons.refresh, m.send),
             TextButton(onPressed: guard(m.reset), child: const Text('Done')),

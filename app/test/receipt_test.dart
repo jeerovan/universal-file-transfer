@@ -167,6 +167,32 @@ void main() {
     }),
   );
 
+  testWidgets(
+    'Show in folder asks Finder for the parent and retries a declined open',
+    (tester) async {
+      await render(tester);
+      await tap(tester, 'Show in folder');
+      expect(requests, [folder.absolute.path]);
+      expect(find.text('Done'), findsOneWidget);
+      respond = () async => false;
+      await tap(tester, 'Show in folder');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(requests, [folder.absolute.path, folder.absolute.path]);
+      expect(find.textContaining('Check permissions'), findsOneWidget);
+      expect(find.textContaining(folder.path), findsNothing);
+      expect(model.stage, Stage.complete);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      respond = () async => true;
+      await tap(tester, 'Show in folder');
+      expect(requests, List.filled(3, folder.absolute.path));
+      expect(find.textContaining('Check permissions'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
   testWidgets('native error details remain private', (tester) async {
     respond = () async =>
         throw PlatformException(code: 'error', message: first.path);

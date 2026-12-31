@@ -270,6 +270,25 @@ void main() {
     },
   );
 
+  test(
+    'a verified batch retains every payload across filesystem aliases',
+    () async {
+      const names = ['\u0130', 'I\u0307', 'σ', 'ς', 'ß', 'ss', 'µ', 'μ'];
+      final files = [
+        for (final (index, name) in names.indexed)
+          await make('$index/$name.txt', [index]),
+      ];
+      await host.shareFiles(files);
+      await peer.connectFiles(host.invite);
+      final saved = await peer.acceptFiles(dest);
+      expect(await host.done, Outcome.completed);
+      expect(await dest.list().length, files.length);
+      for (final (index, file) in saved.indexed) {
+        expect(await file.readAsBytes(), [index]);
+      }
+    },
+  );
+
   test('declining a batch leaves the receiver empty', () async {
     await host.shareFiles([
       await make('a', [1]),
@@ -292,7 +311,7 @@ void main() {
   test('cancelling concurrent files clears every partial', () async {
     final data = List.filled(2000000, 42);
     await host.shareFiles([
-      for (var i = 0; i < 5; i++) await make('item$i', data),
+      for (var i = 0; i < 5; i++) await make('café-$i', data),
     ]);
     await peer.connectFiles(host.invite);
     Future<void>? stop;

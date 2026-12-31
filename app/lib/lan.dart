@@ -1198,7 +1198,7 @@ class LanReceiver {
       throw Rejected();
     }
     _accepting = true;
-    Directory? folder;
+    _Staging? folder;
     final staged = <String, _Incoming>{};
     var confirmed = false;
     try {
@@ -1299,38 +1299,76 @@ class LanReceiver {
 
 // Use one private working directory on the destination filesystem. Nothing
 // in the user's folder is read to decide whether an offer should download.
-Future<Directory> _stageIncoming(
+class _Staging {
+  _Staging(this.directory, List<Offer> files)
+    : _probeAliases =
+          (Platform.isMacOS || Platform.isIOS) &&
+          files.length > 1 &&
+          files.any((file) => !file.name.codeUnits.every((c) => c < 128));
+
+  final Directory directory;
+  final bool _probeAliases;
+  final _reserved = <String>{};
+  final _markers = <File>[];
+
+  Future<bool> reserve(String name) async {
+    if (!_reserved.add(name.toLowerCase())) return false;
+    if (!_probeAliases) return true;
+    // APFS may equate distinct Unicode spellings, including ß and ss. Ask
+    // this volume using empty markers, separate from the random .part files.
+    final marker = File(p.join(directory.path, '$name.reserve'));
+    try {
+      _markers.add(await marker.create(exclusive: true));
+      return true;
+    } on PathExistsException {
+      return false;
+    }
+  }
+
+  Future<void> delete() async {
+    for (final marker in _markers) {
+      try {
+        await marker.delete();
+      } on PathNotFoundException {
+        // A concurrent discard may have removed this reservation.
+      }
+    }
+    await directory.delete();
+  }
+}
+
+Future<_Staging> _stageIncoming(
   Directory parent,
   List<Offer> files,
   Map<String, _Incoming> staged,
 ) async {
-  final reserved = {for (final file in files) file.name.toLowerCase()};
-  final used = <String>{};
-  final targets = <File>[];
-  for (final file in files) {
-    targets.add(
-      used.add(file.name.toLowerCase())
+  final work = _Staging(await parent.createTemp('.uft-'), files);
+  try {
+    // Reserve all literal names before allocating any numbered copies.
+    final first = [for (final file in files) await work.reserve(file.name)];
+    for (final (index, file) in files.indexed) {
+      final target = first[index]
           ? File(p.join(parent.path, file.name))
-          : await _numberedTarget(parent, file.name, reserved),
-    );
+          : await _numberedTarget(parent, file.name, work);
+      staged[file.id] = _Incoming(file, work, target);
+    }
+    return work;
+  } catch (_) {
+    await work.delete();
+    rethrow;
   }
-  final work = await parent.createTemp('.uft-');
-  for (final (index, file) in files.indexed) {
-    staged[file.id] = _Incoming(file, work, targets[index], reserved);
-  }
-  return work;
 }
 
 // Reserve literal batch names and claimed suffixes before each async lookup.
 Future<File> _numberedTarget(
   Directory parent,
   String name,
-  Set<String> reserved,
+  _Staging work,
 ) async {
   for (var i = 2; ; i++) {
     var next = '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}';
     if (!validName(next)) next = 'file-$i';
-    if (!reserved.add(next.toLowerCase())) continue;
+    if (!await work.reserve(next)) continue;
     final path = p.join(parent.path, next);
     if (await FileSystemEntity.type(path, followLinks: false) ==
         FileSystemEntityType.notFound) {
@@ -1340,7 +1378,7 @@ Future<File> _numberedTarget(
 }
 
 Future<void> _discardIncoming(
-  Directory? work,
+  _Staging? work,
   Iterable<_Incoming> staged,
 ) async {
   if (work == null) return;
@@ -1357,11 +1395,11 @@ Future<void> _discardIncoming(
 }
 
 class _Incoming {
-  _Incoming(this.offer, Directory folder, this.destination, this.reserved)
-    : part = File(p.join(folder.path, '.${token(12)}.part'));
+  _Incoming(this.offer, this.work, this.destination)
+    : part = File(p.join(work.directory.path, '.${token(12)}.part'));
   final Offer offer;
   final File part, destination;
-  final Set<String> reserved;
+  final _Staging work;
   RandomAccessFile? _handle;
   File? saved;
   int _position = 0, written = 0, finished = 0;
@@ -1411,11 +1449,7 @@ class _Incoming {
         rethrow;
       }
       if (stopped()) throw Cancelled();
-      final copy = await _numberedTarget(
-        destination.parent,
-        offer.name,
-        reserved,
-      );
+      final copy = await _numberedTarget(destination.parent, offer.name, work);
       return saved = await publish(part, copy, false, stopped);
     }
   }

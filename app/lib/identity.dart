@@ -38,7 +38,9 @@ Future<(SecurityContext, List<int>)> newIdentity() async {
     return (utf8.encode(cert), key, password, sha256.convert(der).bytes);
   });
   final context = SecurityContext();
-  if (!Platform.isIOS) context.useCertificateChainBytes(chain);
+  // Dart 3.14 on iOS imports the PKCS12 key without installing the leaf
+  // certificate. A listener can bind in that state but cannot complete TLS.
+  context.useCertificateChainBytes(chain);
   context.usePrivateKeyBytes(key, password: password);
   return (context, digest);
 }
