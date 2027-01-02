@@ -1,6 +1,6 @@
 # Continue GlobalSend
 
-## Current handoff · 31 December 2026
+## Current handoff · 2 January 2027
 
 Apple verification is in progress. The Apple builds used `172e6f3` with the changes recorded in [GS-APPLE-1](docs/IMPLEMENTATION.md#gs-apple-1--apple-verification--30-december-2026). Keep `0.1.3+4`, `one.jeero.globalsend` and the existing lockfile. Follow the [Apple build commands](app/README.md#apple-builds-and-transfers) with Flutter 3.50.2 and Dart 3.14.2. Build on healthy storage from a clean output directory. The original build on the external drive was interrupted by I/O errors. After reboot the worktree and Git objects checked out, and the fresh Apple builds and tests ran on internal storage.
 
@@ -12,17 +12,17 @@ The installed Mac and physical iPhone betas transferred a 12,728-byte text file 
 
 With the Redmi 7 on cellular data, the owner confirmed that the physical iPhone beta paired using both six words and QR scanning. File transfers succeeded in both directions across separate networks. On the fully offline Redmi hotspot, QR pairing and file transfers also succeeded, and the six-word controls disappeared as expected.
 
-Remaining iPhone checks include the first QR code after a cold launch and invitation renewal after the app resumes on a different network.
+On 2 January, the first QR on a cold launch paired a physical iPhone 13 Pro Max with a Mac. The test passed the displayed image directly and transferred verified synthetic files in both directions. The phone now has the regular development-signed 0.1.3 (4) build installed in place. Still check optical scanning and invitation renewal after resuming on a different network.
 
-The iOS beta is internal only. The owner approved omitting discovery in a private build copy. The normal checkout retains multicast. For the full build, wait for Apple approval, verify the App ID and profiles, and obtain approval for a new build number. Do not reuse build 4. Retest physical nearby pairing with that build. The Mac review authorization did not cover iOS submission, an entitlement request, certificate revocation or notarization.
+The owner deferred iOS discovery until multicast approval. The standard iOS target now supports QR and six-word pairing without UDP discovery. See [the iOS release plan](docs/IMPLEMENTATION.md#gs-apple-1--ios-pairing-without-discovery--2-january-2027). Multicast approval can wait until the discovery update.
 
-The iOS 0.1.3 App Review notes now explain incoming HTTPS connections, offline QR testing and multicast discovery. Before submitting a future build, check that the discovery instructions match its signed entitlements and the physical device test results.
+The iOS beta 0.1.3 (4) is internal only. Obtain approval for a fresh build number and use an App Store distribution build for review. Update the iOS listing and review notes before submission. Keep incoming HTTPS and offline QR instructions, remove discovery claims and check the review video against the signed build. The Mac review authorization did not cover iOS submission.
 
-All platforms show status and expiry above the current QR. [Six-word pairing](app/README.md#join-with-six-words) appears with a live internet room. Enter the words or four-letter shortcuts and press **Join**. Offline devices keep the QR and can use nearby discovery over Wi-Fi or Ethernet.
+All platforms show status and expiry above the current QR. [Six-word pairing](app/README.md#join-with-six-words) appears with a live internet room. Enter the words or four-letter shortcuts and press **Join**. Offline, scan the QR over Wi-Fi or a hotspot.
 
 Each installation has an editable public name. The latest desktop check uses the regular Debian application in the user’s graphical session. The earlier headless integration test exits after testing, which removes its entry from nearby lists. Keep both apps on their home screen for manual discovery. See [device names](app/README.md#device-names) and the [desktop checks](app/README.md#optional-windows-and-debian-test).
 
-The app in `app/` pairs before file selection. Phones show a QR above **Scan QR**. Desktops show a QR above **Nearby devices**. Both advertise and listen on connected Wi-Fi and Ethernet. Nearby pairing requires matching codes and **Allow** on the other device. Either device can send after pairing. **Cancel** stops the current batch on updated peers. **Done** leaves the session open. Start with [current evidence and open hardware checks](docs/IMPLEMENTATION.md) and [run instructions](app/README.md). Keep live optical scanning, native file dialogs, a physical network switch, Apple signing and Windows ↔ Android with internet disconnected on the hardware checklist. Leave the Jeerovan website and deployed v1 Worker unchanged.
+The app in `app/` pairs before file selection. Phones show a QR above **Scan QR**. Desktops show a QR above **Nearby devices**. Android and desktop advertise and listen on connected Wi-Fi and Ethernet. Nearby pairing requires matching codes and **Allow** on the other device. Either device can send after pairing. **Cancel** stops the current batch on updated peers. **Done** leaves the session open. Start with [current evidence and open hardware checks](docs/IMPLEMENTATION.md) and [run instructions](app/README.md). Keep live optical scanning, native file dialogs, a physical network switch, Apple signing and Windows ↔ Android with internet disconnected on the hardware checklist. Leave the Jeerovan website and deployed v1 Worker unchanged.
 
 Read the [transport evaluation](docs/TRANSPORT-EVALUATION.md) and SESSION-25 through SESSION-34 in the [implementation plan](docs/IMPLEMENTATION.md) before extending the transfer engine. The app prefers pinned HTTPS locally and can use direct WebRTC with the [GlobalSend Worker](signaling/README.md) for native v2 signaling. Test the save receipt during process shutdown before changing how the app closes a session.
 

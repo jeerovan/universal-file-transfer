@@ -14,6 +14,19 @@ Future<void> until(bool Function() ready) async {
   expect(ready(), isTrue);
 }
 
+// QR validation requires a LAN address. Route the verified invitation back
+// to the original test listener without exposing it on a network interface.
+(LanReceiver, Invitation) loopbackPeer(Map<String, dynamic> data) {
+  final endpoints = data['hosts'] as List<dynamic>;
+  final port = (endpoints.first as List<dynamic>).last as int;
+  data['hosts'] = [
+    ['10.0.0.9', port],
+  ];
+  final invite = Invitation.parse(jsonEncode(data), DateTime.now());
+  final peer = LanReceiver(candidates: (_) => [('127.0.0.1', port)]);
+  return (peer, invite);
+}
+
 void main() {
   test('a link lost during setup never exposes the stale QR', () async {
     var reads = 0;
@@ -29,6 +42,34 @@ void main() {
     await until(() => model.note == hotspot);
     expect(displayed, isFalse);
     expect(model.pair, isEmpty);
+  });
+
+  test('the first QR survives a network event during startup', () async {
+    final events = StreamController<void>(sync: true);
+    addTearDown(events.close);
+    var reads = 0;
+    final model = TransferModel(
+      addresses: () async {
+        // The network reports its initial status during the invitation check.
+        if (++reads == 2) events.add(null);
+        return ['127.0.0.1'];
+      },
+    );
+    addTearDown(model.dispose);
+    final first = Completer<String>();
+    model.addListener(() {
+      if (model.qr != null && !first.isCompleted) {
+        first.complete(readCode(model.qr!));
+      }
+    });
+    model.start(events.stream);
+    await until(() => first.isCompleted && reads >= 4 && model.qr != null);
+    final (peer, invite) = loopbackPeer(
+      jsonDecode(await first.future) as Map<String, dynamic>,
+    );
+    final session = await peer.pair(invite);
+    addTearDown(session.close);
+    await until(() => model.paired);
   });
 
   test('automatic offline retries keep the hotspot message visible', () async {
@@ -148,13 +189,7 @@ void main() {
       for (final key in ['pin', 'id', 'token']) {
         expect(before[key] == after[key], isFalse);
       }
-      final endpoints = after['hosts'] as List<dynamic>;
-      final port = (endpoints.first as List<dynamic>).last as int;
-      after['hosts'] = [
-        ['10.0.0.9', port],
-      ];
-      final invite = Invitation.parse(jsonEncode(after), DateTime.now());
-      final peer = LanReceiver(candidates: (_) => [('127.0.0.1', port)]);
+      final (peer, invite) = loopbackPeer(after);
       final paired = Completer<void>();
       final result = expectLater(
         peer.connect(invite, onWaiting: paired.complete),

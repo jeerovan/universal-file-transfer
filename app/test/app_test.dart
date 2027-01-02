@@ -1,8 +1,39 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:universal_file_transfer/main.dart';
+import 'package:universal_file_transfer/wifi.dart';
 
 void main() {
+  testWidgets(
+    'only iOS omits discovery while keeping the LAN address provider',
+    (tester) async {
+      await tester.pumpWidget(const MainApp());
+      final page = tester.widget<TransferPage>(find.byType(TransferPage));
+      final model = page.createModel();
+      addTearDown(model.dispose);
+      expect(model.addresses, pairingAddresses);
+      expect(
+        model.discovery,
+        defaultTargetPlatform == TargetPlatform.iOS ? isNull : isNotNull,
+      );
+    },
+    variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
+  );
+
+  testWidgets(
+    'iOS explains device name visibility without claiming LAN advertising',
+    (tester) async {
+      await tester.pumpWidget(const MainApp());
+      await tester.tap(find.byTooltip('Rename device'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('your QR code'), findsOneWidget);
+      expect(find.textContaining('on your local network'), findsNothing);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
   testWidgets('rename explains Wi-Fi visibility and rejects unusable names', (
     tester,
   ) async {
@@ -11,7 +42,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Device name'), findsOneWidget);
-    expect(find.textContaining('visible'), findsOneWidget);
+    expect(find.textContaining('on your local network'), findsOneWidget);
     final name = find.descendant(
       of: find.byType(Dialog),
       matching: find.byType(TextField),

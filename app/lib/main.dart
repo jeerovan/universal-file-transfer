@@ -94,7 +94,10 @@ class TransferPage extends StatefulWidget {
   static TransferModel _newModel([OpenRoom? openRoom]) => TransferModel(
     openRoom: openRoom,
     addresses: pairingAddresses,
-    discovery: platformDiscovery(),
+    // iOS needs Apple's multicast entitlement for UDP discovery.
+    discovery: defaultTargetPlatform == TargetPlatform.iOS
+        ? null
+        : platformDiscovery(),
     names: DeviceNames(getApplicationSupportDirectory),
     publish: publishReceivedFile,
   );
@@ -205,8 +208,10 @@ class _TransferPageState extends State<TransferPage> {
                                 },
                               ),
                               const SizedBox(height: 8),
-                              const Text(
-                                'This name is visible to other devices on your local network and in your QR code.',
+                              Text(
+                                model.discovery == null
+                                    ? 'This name is visible in your QR code and to the device you pair with.'
+                                    : 'This name is visible to other devices on your local network and in your QR code.',
                               ),
                             ],
                           ),

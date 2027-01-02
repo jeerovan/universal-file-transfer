@@ -54,7 +54,9 @@ void main() {
               createModel: () => TransferModel(
                 openRoom: service.open,
                 addresses: () async => [],
-                discovery: WifiDiscovery(readLinks: () async => []),
+                discovery: mac
+                    ? WifiDiscovery(readLinks: () async => [])
+                    : null,
                 names: DeviceNames(() async => work),
                 publish: publishReceivedFile,
               ),
@@ -80,6 +82,7 @@ void main() {
       }
 
       await wait(() => model.qr != null, 'invitation');
+      if (!mac) expect(model.discovery, isNull);
       expect(model.internetOnly, _internet);
       expect(model.joiningCode != null, _internet);
       expect(find.text('Join'), _internet ? findsOneWidget : findsNothing);

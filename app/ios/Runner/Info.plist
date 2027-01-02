@@ -11,7 +11,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the other device’s QR code to pair.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find nearby devices on Wi-Fi and transfer files directly.</string>
+	<string>Connect to another device and transfer files directly over your local network, even without internet access.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

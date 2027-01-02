@@ -21,7 +21,9 @@ The pairing screen shows network availability and a countdown above the QR. Scan
 
 On Windows, macOS and Linux, you can also choose a GlobalSend device under **Nearby devices** on the same local network over Wi-Fi or Ethernet. Compare the codes and tap **Allow** on the other device only if both match. QR pairing works independently of discovery.
 
-Use the pencil beside your device name to rename it. The name stays on this installation and is visible to nearby users while pairing. Keep the app open on both devices for discovery.
+On iPhone and iPad, scan the other device’s QR code to pair offline, or use the six words while online. Another phone can also scan your QR code. This release keeps iPhones and iPads off the **Nearby devices** list.
+
+Use the pencil beside your device name to rename it. The app saves it locally and includes it in your QR code. On Android and desktop, nearby users can also see it while you’re available to pair.
 
 After pairing, either device can send files. The other device reviews each batch and accepts all or a subset. LAN uses up to three HTTPS connections and splits files above 50 MB. WebRTC uses an ordered data channel with bounded, acknowledged writes. Both paths group disk writes, use [selective compression](docs/ARCHITECTURE.md#shared-file-blocks) when supported and verify each original file before saving it. Neither LAN pairing method needs internet access.
 

@@ -735,6 +735,7 @@ class TransferModel extends ChangeNotifier {
 
   Future<void> refresh({bool networkChanged = false}) async {
     if (!_advertising) return;
+    _debounce?.cancel();
     if (networkChanged) _clearStopMessage();
     _stopDiscovery();
     _dropRoom();
@@ -792,7 +793,9 @@ class TransferModel extends ChangeNotifier {
       // The network can disappear while generating the certificate or QR.
       final current = await host.checkInvitation();
       if (gen != _generation) return;
-      if (current && !host.claimed) {
+      // A pending network refresh will close this listener. Don't display
+      // a code that can expire while the other device is scanning it.
+      if (current && !host.claimed && _debounce?.isActive != true) {
         // Expiry can win the race with the address poll. Compare hosts,
         // ignoring the ephemeral ports that change on every renewal.
         if (offline ||
@@ -889,6 +892,10 @@ class TransferModel extends ChangeNotifier {
       final image = await compute(renderCode, invite.encode());
       if (lan != null && !await lan.checkInvitation()) return;
       if (!available()) return;
+      if (_debounce?.isActive == true) {
+        _dropRoom();
+        return;
+      }
       if (recovering) _clearStopMessage();
       _online = invite;
       _publishQr(image, room.ticket.hostCode);

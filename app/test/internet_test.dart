@@ -131,6 +131,30 @@ void main() {
     expect(model.note, hotspot);
   });
 
+  test('a pending network refresh never exposes stale room words', () async {
+    final events = StreamController<void>(sync: true);
+    addTearDown(events.close);
+    final initial = _Room();
+    final next = _Room();
+    final model = TransferModel(
+      addresses: () async => [],
+      openRoom: (_) async {
+        if (initial.closed) return next;
+        events.add(null);
+        return initial;
+      },
+    );
+    addTearDown(model.dispose);
+    var exposed = false;
+    model.addListener(() {
+      if (!initial.closed && model.qr != null) exposed = true;
+    });
+    model.start(events.stream);
+    await until(() => initial.closed && model.internetOnly);
+    expect(exposed, isFalse);
+    expect(model.joiningCode == next.ticket.hostCode?.display, isTrue);
+  });
+
   test('the local QR remains usable when signaling is slow or drops', () async {
     final pending = Completer<PairingRoom>();
     final room = _Room();

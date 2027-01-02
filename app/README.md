@@ -38,7 +38,7 @@ Pinned HTTPS is tried first when available. After pairing, the transfer heading 
 
 After approval the apps automatically try Zstandard on suitable WebRTC transfers. Already compressed photos, videos and archives typically travel unchanged. Progress and speed describe the original file bytes, so a highly compressible file can show a speed above your network rate.
 
-Unused QR codes refresh on network changes or after five minutes. Discovery uses connected private IPv4 Ethernet and Wi-Fi subnets and shows each app’s name and platform. Older peers may show a temporary identifier. Open the pairing screen on both devices. Allow UDP port 48632 and the app’s HTTPS listener on trusted networks. Cellular-only connections do not enable discovery. If announcements are blocked, scan the QR with a phone. If guest Wi-Fi or a firewall isolates the devices, join a shared hotspot and try again.
+Unused QR codes refresh on network changes or after five minutes. Android and desktop discovery uses connected private IPv4 Ethernet and Wi-Fi subnets and shows each app’s name and platform. Older peers may show a temporary identifier. Open the pairing screen on both devices. Allow the app’s HTTPS listener on trusted networks. Discovery also uses UDP port 48632. Cellular-only connections do not enable discovery. For iPhone and iPad, or if announcements are blocked, scan the QR with a phone. If guest Wi-Fi or a firewall isolates the devices, join a shared hotspot and try again.
 
 ### Android receive checks
 
@@ -54,7 +54,7 @@ Run `flutter test test/android_selection_test.dart test/selection_test.dart test
 
 ## Device names
 
-Select the pencil beside your name on the home screen. Choose a recognizable public name with up to 24 characters and press **Save**. Other people on the same local network can see it while you are available to pair. It also appears in the QR invitation and is sent to a paired internet peer. Avoid personal details. Names can be duplicated or imitated, so always check both pairing codes.
+Select the pencil beside your name on the home screen. Choose a recognizable public name with up to 24 characters and press **Save**. On Android and desktop, other people on the same local network can see it while you are available to pair. On all platforms it appears in the QR invitation and is sent to a paired internet peer. Avoid personal details. Names can be duplicated or imitated, so always check both pairing codes.
 
 The app saves the name locally. Renaming generates a fresh invitation. A previous listing can remain for a few seconds while its announcement expires. A closed app, a mobile app in the background or an app already in a session will drop off the nearby list.
 
@@ -168,7 +168,9 @@ python3 -B tool/verify_macos_store.py "$work/expanded/one.jeero.globalsend.pkg/P
 
 The check requires the three locked Swift package privacy bundles to be intact and sealed by the app. Review the expected bundle list when dependencies change. Validate with Apple, then confirm processing in TestFlight after upload.
 
-The local-network permission prompt and Apple's [multicast entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) cover different operations. iOS needs the entitlement for GlobalSend's broadcast and multicast discovery. A development copy without it can exercise QR pairing, pinned unicast HTTPS and direct WebRTC. Leave the project entitlement in place. Verify the signed app and its profile before testing discovery on a phone.
+On iPhone and iPad, allow local network access and scan the other device’s QR code for offline transfers. Another phone can also scan the iOS QR. When online, six-word joining uses signaling without a nearby lookup. iOS devices stay off the desktop **Nearby devices** list.
+
+The standard iOS target omits UDP discovery and Apple's [multicast entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast). After approval, verify the App ID and profiles, restore the entitlement and enable discovery together in `TransferPage._newModel`. Update the permission and review text, check the signed app, and test matching-code pairing on a physical device before shipping.
 
 Run the following tests on an idle Mac with a private LAN address and a booted iPhone simulator. Set `SIMULATOR_ID` to its identifier from `flutter devices`. For a clean checkout, the Android isolation unit test also needs the ignored Gradle wrapper. If missing, restore only `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar` under `android/` from the matching Flutter SDK's `bin/cache/artifacts/gradle_wrapper/`.
 
